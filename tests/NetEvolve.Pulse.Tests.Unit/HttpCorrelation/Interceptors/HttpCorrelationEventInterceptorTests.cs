@@ -153,8 +153,14 @@ public sealed class HttpCorrelationEventInterceptorTests
 
         using var scope = provider.CreateScope();
         var accessor = scope.ServiceProvider.GetRequiredService<IHttpCorrelationAccessor>();
-        var field = accessor.GetType().GetField("_correlationId", BindingFlags.NonPublic | BindingFlags.Instance);
-        field!.SetValue(accessor, httpId);
+        // The accessor setter is not part of the public surface; set it by name to simulate an incoming HTTP request.
+        accessor
+            .GetType()
+            .GetProperty(
+                nameof(IHttpCorrelationAccessor.CorrelationId),
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
+            )!
+            .SetValue(accessor, httpId);
 
         var interceptor = new HttpCorrelationEventInterceptor<TestEvent>(scope.ServiceProvider);
         var message = new TestEvent { CorrelationId = null };
@@ -198,8 +204,14 @@ public sealed class HttpCorrelationEventInterceptorTests
 
         using var scope = provider.CreateScope();
         var accessor = scope.ServiceProvider.GetRequiredService<IHttpCorrelationAccessor>();
-        var field = accessor.GetType().GetField("_correlationId", BindingFlags.NonPublic | BindingFlags.Instance);
-        field!.SetValue(accessor, httpId);
+        // The accessor setter is not part of the public surface; set it by name to simulate an incoming HTTP request.
+        accessor
+            .GetType()
+            .GetProperty(
+                nameof(IHttpCorrelationAccessor.CorrelationId),
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
+            )!
+            .SetValue(accessor, httpId);
 
         var interceptor = new HttpCorrelationEventInterceptor<TestEvent>(scope.ServiceProvider);
         var message = new TestEvent { CorrelationId = string.Empty };
