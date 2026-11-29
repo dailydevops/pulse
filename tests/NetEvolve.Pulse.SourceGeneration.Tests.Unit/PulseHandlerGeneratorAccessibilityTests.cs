@@ -39,233 +39,233 @@ public class PulseHandlerGeneratorAccessibilityTests
     [Arguments(
         "PrivateNested",
         """
-            public class Outer
+        public class Outer
+        {
+            [PulseHandler]
+            private sealed class Blocked : ICommandHandler<C1, string>
             {
-                [PulseHandler]
-                private sealed class Blocked : ICommandHandler<C1, string>
-                {
-                    public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                }
+                public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
             }
-            """
+        }
+        """
     )]
     [Arguments(
         "ProtectedNested",
         """
-            public class Outer
+        public class Outer
+        {
+            [PulseHandler]
+            protected sealed class Blocked : ICommandHandler<C1, string>
             {
-                [PulseHandler]
-                protected sealed class Blocked : ICommandHandler<C1, string>
-                {
-                    public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                }
+                public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
             }
-            """
+        }
+        """
     )]
     [Arguments(
         "PrivateProtectedNested",
         """
-            public class Outer
+        public class Outer
+        {
+            [PulseHandler]
+            private protected sealed class Blocked : ICommandHandler<C1, string>
             {
-                [PulseHandler]
-                private protected sealed class Blocked : ICommandHandler<C1, string>
-                {
-                    public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                }
+                public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
             }
-            """
+        }
+        """
     )]
     [Arguments(
         "InternalNestedInPrivateContainer",
         """
-            public class Outer
+        public class Outer
+        {
+            private class Middle
             {
-                private class Middle
+                [PulseHandler]
+                internal sealed class Blocked : ICommandHandler<C1, string>
                 {
-                    [PulseHandler]
-                    internal sealed class Blocked : ICommandHandler<C1, string>
-                    {
-                        public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                    }
+                    public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
                 }
             }
-            """
+        }
+        """
     )]
     [Arguments(
         "FileLocal",
         """
-            [PulseHandler]
-            file sealed class Blocked : ICommandHandler<C1, string>
-            {
-                public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-            }
-            """
+        [PulseHandler]
+        file sealed class Blocked : ICommandHandler<C1, string>
+        {
+            public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
+        }
+        """
     )]
     [Arguments(
         "NestedInFileLocalContainer",
         """
-            file class Outer
+        file class Outer
+        {
+            [PulseHandler]
+            public sealed class Blocked : ICommandHandler<C1, string>
             {
-                [PulseHandler]
-                public sealed class Blocked : ICommandHandler<C1, string>
-                {
-                    public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                }
+                public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
             }
-            """
+        }
+        """
     )]
     [Arguments(
         "Abstract",
         """
-            [PulseHandler]
-            public abstract class Blocked : ICommandHandler<C1, string>
-            {
-                public abstract Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default);
-            }
-            """
+        [PulseHandler]
+        public abstract class Blocked : ICommandHandler<C1, string>
+        {
+            public abstract Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default);
+        }
+        """
     )]
     [Arguments(
         "AbstractRecord",
         """
-            [PulseHandler]
-            public abstract record Blocked : ICommandHandler<C1, string>
-            {
-                public abstract Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default);
-            }
-            """
+        [PulseHandler]
+        public abstract record Blocked : ICommandHandler<C1, string>
+        {
+            public abstract Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default);
+        }
+        """
     )]
     [Arguments(
         "ExplicitPrivateNested",
         """
-            public class Outer
+        public class Outer
+        {
+            [PulseHandler<C1>]
+            private sealed class Blocked : ICommandHandler<C1, string>
             {
-                [PulseHandler<C1>]
-                private sealed class Blocked : ICommandHandler<C1, string>
-                {
-                    public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                }
+                public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
             }
-            """
+        }
+        """
     )]
     [Arguments(
         "ExplicitGenericFileLocal",
         """
-            [PulseHandler<C1>]
-            file sealed class Blocked<TCmd> : ICommandHandler<TCmd, string>
-                where TCmd : ICommand<string>
-            {
-                public Task<string> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-            }
-            """
+        [PulseHandler<C1>]
+        file sealed class Blocked<TCmd> : ICommandHandler<TCmd, string>
+            where TCmd : ICommand<string>
+        {
+            public Task<string> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
+        }
+        """
     )]
     [Arguments(
         "OpenGenericAbstract",
         """
-            [PulseGenericHandler]
-            public abstract class Blocked<TCmd> : ICommandHandler<TCmd, string>
-                where TCmd : ICommand<string>
-            {
-                public abstract Task<string> HandleAsync(TCmd command, CancellationToken cancellationToken = default);
-            }
-            """
+        [PulseGenericHandler]
+        public abstract class Blocked<TCmd> : ICommandHandler<TCmd, string>
+            where TCmd : ICommand<string>
+        {
+            public abstract Task<string> HandleAsync(TCmd command, CancellationToken cancellationToken = default);
+        }
+        """
     )]
     [Arguments(
         "OpenGenericPrivateNested",
         """
-            public class Outer
+        public class Outer
+        {
+            [PulseGenericHandler]
+            private sealed class Blocked<TCmd> : ICommandHandler<TCmd, string>
+                where TCmd : ICommand<string>
             {
-                [PulseGenericHandler]
-                private sealed class Blocked<TCmd> : ICommandHandler<TCmd, string>
-                    where TCmd : ICommand<string>
-                {
-                    public Task<string> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                }
+                public Task<string> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
             }
-            """
+        }
+        """
     )]
     [Arguments(
         "InternalHandlerForPrivateNestedMessage",
         """
-            public class Outer
-            {
-                private sealed record Cmd : RequestBase, ICommand<string>;
+        public class Outer
+        {
+            private sealed record Cmd : RequestBase, ICommand<string>;
 
-                [PulseHandler]
-                internal sealed class Blocked : ICommandHandler<Cmd, string>
-                {
-                    Task<string> ICommandHandler<Cmd, string>.HandleAsync(Cmd command, CancellationToken cancellationToken) => Task.FromResult(string.Empty);
-                }
+            [PulseHandler]
+            internal sealed class Blocked : ICommandHandler<Cmd, string>
+            {
+                Task<string> ICommandHandler<Cmd, string>.HandleAsync(Cmd command, CancellationToken cancellationToken) => Task.FromResult(string.Empty);
             }
-            """
+        }
+        """
     )]
     [Arguments(
         "InternalHandlerForPrivateNestedResponse",
         """
-            public class Outer
+        public class Outer
+        {
+            private sealed record Res;
+
+            public sealed record Cmd : RequestBase, ICommand<Res>;
+
+            [PulseHandler]
+            internal sealed class Blocked : ICommandHandler<Cmd, Res>
             {
-                private sealed record Res;
-
-                public sealed record Cmd : RequestBase, ICommand<Res>;
-
-                [PulseHandler]
-                internal sealed class Blocked : ICommandHandler<Cmd, Res>
-                {
-                    Task<Res> ICommandHandler<Cmd, Res>.HandleAsync(Cmd command, CancellationToken cancellationToken) => Task.FromResult(new Res());
-                }
+                Task<Res> ICommandHandler<Cmd, Res>.HandleAsync(Cmd command, CancellationToken cancellationToken) => Task.FromResult(new Res());
             }
-            """
+        }
+        """
     )]
     [Arguments(
         "InternalHandlerForPrivateTypeArgumentOfResponse",
         """
-            public class Outer
+        public class Outer
+        {
+            private sealed record Item;
+
+            public sealed record Cmd : RequestBase, ICommand<System.Collections.Generic.List<Item>>;
+
+            [PulseHandler]
+            internal sealed class Blocked : ICommandHandler<Cmd, System.Collections.Generic.List<Item>>
             {
-                private sealed record Item;
-
-                public sealed record Cmd : RequestBase, ICommand<System.Collections.Generic.List<Item>>;
-
-                [PulseHandler]
-                internal sealed class Blocked : ICommandHandler<Cmd, System.Collections.Generic.List<Item>>
-                {
-                    Task<System.Collections.Generic.List<Item>> ICommandHandler<Cmd, System.Collections.Generic.List<Item>>.HandleAsync(Cmd command, CancellationToken cancellationToken) => Task.FromResult(new System.Collections.Generic.List<Item>());
-                }
+                Task<System.Collections.Generic.List<Item>> ICommandHandler<Cmd, System.Collections.Generic.List<Item>>.HandleAsync(Cmd command, CancellationToken cancellationToken) => Task.FromResult(new System.Collections.Generic.List<Item>());
             }
-            """
+        }
+        """
     )]
     [Arguments(
         "InternalHandlerForPrivateNestedEvent",
         """
-            public class Outer
+        public class Outer
+        {
+            private sealed record Evt : RequestBase, IEvent
             {
-                private sealed record Evt : RequestBase, IEvent
-                {
-                    public string Id { get; init; } = string.Empty;
-                    public DateTimeOffset? PublishedAt { get; set; }
-                }
-
-                [PulseHandler]
-                internal sealed class Blocked : IEventHandler<Evt>
-                {
-                    Task IEventHandler<Evt>.HandleAsync(Evt message, CancellationToken cancellationToken) => Task.CompletedTask;
-                }
+                public string Id { get; init; } = string.Empty;
+                public DateTimeOffset? PublishedAt { get; set; }
             }
-            """
+
+            [PulseHandler]
+            internal sealed class Blocked : IEventHandler<Evt>
+            {
+                Task IEventHandler<Evt>.HandleAsync(Evt message, CancellationToken cancellationToken) => Task.CompletedTask;
+            }
+        }
+        """
     )]
     [Arguments(
         "ExplicitGenericHandlerForPrivateNestedMessage",
         """
-            public class Outer
-            {
-                private sealed record Cmd : RequestBase, ICommand<string>;
+        public class Outer
+        {
+            private sealed record Cmd : RequestBase, ICommand<string>;
 
-                [PulseHandler<Cmd>]
-                internal sealed class Blocked<TCmd> : ICommandHandler<TCmd, string>
-                    where TCmd : ICommand<string>
-                {
-                    public Task<string> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                }
+            [PulseHandler<Cmd>]
+            internal sealed class Blocked<TCmd> : ICommandHandler<TCmd, string>
+                where TCmd : ICommand<string>
+            {
+                public Task<string> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
             }
-            """
+        }
+        """
     )]
     public async Task WhenHandlerCannotBeRegisteredThenPulse007Reported(string scenario, string declarations)
     {
@@ -288,21 +288,21 @@ public class PulseHandlerGeneratorAccessibilityTests
     [Arguments(
         "Static",
         """
-            [PulseHandler]
-            public static class Blocked : ICommandHandler<C1, string>
-            {
-            }
-            """
+        [PulseHandler]
+        public static class Blocked : ICommandHandler<C1, string>
+        {
+        }
+        """
     )]
     [Arguments(
         "RecordStruct",
         """
-            [PulseHandler]
-            public readonly record struct Blocked : ICommandHandler<C1, string>
-            {
-                public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-            }
-            """
+        [PulseHandler]
+        public readonly record struct Blocked : ICommandHandler<C1, string>
+        {
+            public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
+        }
+        """
     )]
     public async Task WhenInvalidDeclarationAnnotatedThenPulse007ReportedWithoutGeneratedErrors(
         string scenario,
@@ -330,7 +330,22 @@ public class PulseHandlerGeneratorAccessibilityTests
     [Arguments(
         "PulseHandler",
         """
-            public class Outer<T>
+        public class Outer<T>
+        {
+            [PulseHandler]
+            public sealed class Blocked : ICommandHandler<C1, string>
+            {
+                public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
+            }
+        }
+        """
+    )]
+    [Arguments(
+        "PulseHandlerNestedTwice",
+        """
+        public class Outer<T>
+        {
+            public class Middle
             {
                 [PulseHandler]
                 public sealed class Blocked : ICommandHandler<C1, string>
@@ -338,50 +353,35 @@ public class PulseHandlerGeneratorAccessibilityTests
                     public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
                 }
             }
-            """
-    )]
-    [Arguments(
-        "PulseHandlerNestedTwice",
+        }
         """
-            public class Outer<T>
-            {
-                public class Middle
-                {
-                    [PulseHandler]
-                    public sealed class Blocked : ICommandHandler<C1, string>
-                    {
-                        public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                    }
-                }
-            }
-            """
     )]
     [Arguments(
         "ExplicitPulseHandler",
         """
-            public class Outer<T>
+        public class Outer<T>
+        {
+            [PulseHandler<C1>]
+            public sealed class Blocked : ICommandHandler<C1, string>
             {
-                [PulseHandler<C1>]
-                public sealed class Blocked : ICommandHandler<C1, string>
-                {
-                    public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                }
+                public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
             }
-            """
+        }
+        """
     )]
     [Arguments(
         "PulseGenericHandler",
         """
-            public class Outer<T>
+        public class Outer<T>
+        {
+            [PulseGenericHandler]
+            public sealed class Blocked<TCmd> : ICommandHandler<TCmd, string>
+                where TCmd : ICommand<string>
             {
-                [PulseGenericHandler]
-                public sealed class Blocked<TCmd> : ICommandHandler<TCmd, string>
-                    where TCmd : ICommand<string>
-                {
-                    public Task<string> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                }
+                public Task<string> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
             }
-            """
+        }
+        """
     )]
     public async Task WhenHandlerNestedInGenericTypeThenPulse004Reported(string scenario, string declarations)
     {
@@ -412,81 +412,81 @@ public class PulseHandlerGeneratorAccessibilityTests
     [Arguments(
         "InternalNested",
         """
-            public class Outer
-            {
-                [PulseHandler]
-                internal sealed class Allowed : ICommandHandler<C1, string>
-                {
-                    public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                }
-            }
-            """,
-        "global::Outer.Allowed"
-    )]
-    [Arguments(
-        "ProtectedInternalNested",
-        """
-            public class Outer
-            {
-                [PulseHandler]
-                protected internal sealed class Allowed : ICommandHandler<C1, string>
-                {
-                    public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                }
-            }
-            """,
-        "global::Outer.Allowed"
-    )]
-    [Arguments(
-        "PublicNestedInInternalContainer",
-        """
-            internal class Outer
-            {
-                [PulseHandler]
-                public sealed class Allowed : ICommandHandler<C1, string>
-                {
-                    public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                }
-            }
-            """,
-        "global::Outer.Allowed"
-    )]
-    [Arguments(
-        "InternalTopLevel",
-        """
+        public class Outer
+        {
             [PulseHandler]
             internal sealed class Allowed : ICommandHandler<C1, string>
             {
                 public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
             }
-            """,
+        }
+        """,
+        "global::Outer.Allowed"
+    )]
+    [Arguments(
+        "ProtectedInternalNested",
+        """
+        public class Outer
+        {
+            [PulseHandler]
+            protected internal sealed class Allowed : ICommandHandler<C1, string>
+            {
+                public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
+            }
+        }
+        """,
+        "global::Outer.Allowed"
+    )]
+    [Arguments(
+        "PublicNestedInInternalContainer",
+        """
+        internal class Outer
+        {
+            [PulseHandler]
+            public sealed class Allowed : ICommandHandler<C1, string>
+            {
+                public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
+            }
+        }
+        """,
+        "global::Outer.Allowed"
+    )]
+    [Arguments(
+        "InternalTopLevel",
+        """
+        [PulseHandler]
+        internal sealed class Allowed : ICommandHandler<C1, string>
+        {
+            public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
+        }
+        """,
         "global::Allowed"
     )]
     [Arguments(
         "SealedRecord",
         """
-            [PulseHandler]
-            public sealed record Allowed : ICommandHandler<C1, string>
-            {
-                public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-            }
-            """,
+        [PulseHandler]
+        public sealed record Allowed : ICommandHandler<C1, string>
+        {
+            public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
+        }
+        """,
         "global::Allowed"
     )]
     [Arguments(
         "InternalHandlerForInternalNestedMessage",
         """
-            public class Outer
-            {
-                internal sealed record Cmd : RequestBase, ICommand<string>;
+        public class Outer
+        {
+            internal sealed record Cmd : RequestBase, ICommand<string>;
 
-                [PulseHandler]
-                internal sealed class Allowed : ICommandHandler<Cmd, string>
-                {
-                    public Task<string> HandleAsync(Cmd command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                }
+            [PulseHandler]
+            internal sealed class Allowed : ICommandHandler<Cmd, string>
+            {
+                public Task<string> HandleAsync(Cmd command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
             }
-            """,
+        }
+        """,
         "global::Outer.Allowed"
     )]
     public async Task WhenHandlerIsAccessibleConcreteClassThenRegistered(
@@ -510,67 +510,67 @@ public class PulseHandlerGeneratorAccessibilityTests
     [Arguments(
         "Abstract",
         """
-            public abstract class Skipped : ICommandHandler<C1, string>
-            {
-                public abstract Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default);
-            }
-            """
+        public abstract class Skipped : ICommandHandler<C1, string>
+        {
+            public abstract Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default);
+        }
+        """
     )]
     [Arguments(
         "PrivateNested",
         """
-            public class Outer
+        public class Outer
+        {
+            private sealed class Skipped : ICommandHandler<C1, string>
             {
-                private sealed class Skipped : ICommandHandler<C1, string>
-                {
-                    public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                }
+                public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
             }
-            """
+        }
+        """
     )]
     [Arguments(
         "FileLocal",
         """
-            file sealed class Skipped : ICommandHandler<C1, string>
-            {
-                public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-            }
-            """
+        file sealed class Skipped : ICommandHandler<C1, string>
+        {
+            public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
+        }
+        """
     )]
     [Arguments(
         "NestedInGenericType",
         """
-            public class Outer<T>
+        public class Outer<T>
+        {
+            public sealed class Skipped : ICommandHandler<C1, string>
             {
-                public sealed class Skipped : ICommandHandler<C1, string>
-                {
-                    public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                }
+                public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
             }
-            """
+        }
+        """
     )]
     [Arguments(
         "RecordStruct",
         """
-            public readonly record struct Skipped : ICommandHandler<C1, string>
-            {
-                public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-            }
-            """
+        public readonly record struct Skipped : ICommandHandler<C1, string>
+        {
+            public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
+        }
+        """
     )]
     [Arguments(
         "InternalHandlerForPrivateNestedMessage",
         """
-            public class Outer
-            {
-                private sealed record Cmd : RequestBase, ICommand<string>;
+        public class Outer
+        {
+            private sealed record Cmd : RequestBase, ICommand<string>;
 
-                internal sealed class Skipped : ICommandHandler<Cmd, string>
-                {
-                    Task<string> ICommandHandler<Cmd, string>.HandleAsync(Cmd command, CancellationToken cancellationToken) => Task.FromResult(string.Empty);
-                }
+            internal sealed class Skipped : ICommandHandler<Cmd, string>
+            {
+                Task<string> ICommandHandler<Cmd, string>.HandleAsync(Cmd command, CancellationToken cancellationToken) => Task.FromResult(string.Empty);
             }
-            """
+        }
+        """
     )]
     public async Task WhenUnannotatedHandlerCannotBeRegisteredThenNoPulse003(string scenario, string declarations)
     {

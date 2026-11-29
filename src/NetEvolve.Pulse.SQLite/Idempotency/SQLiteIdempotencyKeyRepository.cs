@@ -210,12 +210,11 @@ internal sealed class SQLiteIdempotencyKeyRepository : IIdempotencyKeyRepository
     /// Rows stored with another offset by earlier versions fall back to <c>julianday()</c>,
     /// which is precise to the millisecond.
     /// </remarks>
-    private static string UtcCondition(string column, string comparison) =>
-        $"""
-            (CASE WHEN substr({column}, -6) = '+00:00'
-                THEN {column} {comparison} @validFrom
-                ELSE julianday({column}) {comparison} julianday(@validFrom) END)
-            """;
+    private static string UtcCondition(string column, string comparison) => $"""
+        (CASE WHEN substr({column}, -6) = '+00:00'
+            THEN {column} {comparison} @validFrom
+            ELSE julianday({column}) {comparison} julianday(@validFrom) END)
+        """;
 
     /// <summary>
     /// Opens and returns a new <see cref="SqliteConnection"/> using the stored connection string.
