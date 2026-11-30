@@ -35,217 +35,217 @@ public class PulseHandlerGeneratorConstraintTests
     [Arguments(
         "FixedResultTypeMismatch",
         """
-            public sealed record C1 : RequestBase, ICommand<string>;
+        public sealed record C1 : RequestBase, ICommand<string>;
 
-            [PulseHandler<C1>]
-            public sealed class G1<TCmd> : ICommandHandler<TCmd, int>
-                where TCmd : ICommand<int>
-            {
-                public Task<int> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(0);
-            }
-            """
+        [PulseHandler<C1>]
+        public sealed class G1<TCmd> : ICommandHandler<TCmd, int>
+            where TCmd : ICommand<int>
+        {
+            public Task<int> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        }
+        """
     )]
     [Arguments(
         "ExtraInterfaceConstraint",
         """
-            public sealed record C1 : RequestBase, ICommand<string>;
+        public sealed record C1 : RequestBase, ICommand<string>;
 
-            [PulseHandler<C1>]
-            public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
-                where TCmd : ICommand<TResult>, IMarker
-            {
-                public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
-            }
-            """
+        [PulseHandler<C1>]
+        public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
+            where TCmd : ICommand<TResult>, IMarker
+        {
+            public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
+        }
+        """
     )]
     [Arguments(
         "ClassConstraintOnValueTypeMessage",
         """
-            public record struct C1 : ICommand<string>
-            {
-                public string? CausationId { get; set; }
-                public string? CorrelationId { get; set; }
-            }
+        public record struct C1 : ICommand<string>
+        {
+            public string? CausationId { get; set; }
+            public string? CorrelationId { get; set; }
+        }
 
-            [PulseHandler<C1>]
-            public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
-                where TCmd : class, ICommand<TResult>
-            {
-                public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
-            }
-            """
+        [PulseHandler<C1>]
+        public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
+            where TCmd : class, ICommand<TResult>
+        {
+            public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
+        }
+        """
     )]
     [Arguments(
         "StructConstraintOnReferenceTypeMessage",
         """
-            public sealed record C1 : RequestBase, ICommand<string>;
+        public sealed record C1 : RequestBase, ICommand<string>;
 
-            [PulseHandler<C1>]
-            public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
-                where TCmd : struct, ICommand<TResult>
-            {
-                public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
-            }
-            """
+        [PulseHandler<C1>]
+        public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
+            where TCmd : struct, ICommand<TResult>
+        {
+            public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
+        }
+        """
     )]
     [Arguments(
         "NewConstraintWithoutParameterlessConstructor",
         """
-            public sealed record C1(string Name) : RequestBase, ICommand<string>;
+        public sealed record C1(string Name) : RequestBase, ICommand<string>;
 
-            [PulseHandler<C1>]
-            public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
-                where TCmd : ICommand<TResult>, new()
-            {
-                public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
-            }
-            """
+        [PulseHandler<C1>]
+        public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
+            where TCmd : ICommand<TResult>, new()
+        {
+            public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
+        }
+        """
     )]
     [Arguments(
         "NewConstraintOnAbstractMessage",
         """
-            public abstract record C1 : RequestBase, ICommand<string>;
+        public abstract record C1 : RequestBase, ICommand<string>;
 
-            [PulseHandler<C1>]
-            public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
-                where TCmd : ICommand<TResult>, new()
-            {
-                public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
-            }
-            """
+        [PulseHandler<C1>]
+        public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
+            where TCmd : ICommand<TResult>, new()
+        {
+            public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
+        }
+        """
     )]
     [Arguments(
         "BaseTypeConstraint",
         """
-            public abstract record CommandBase : RequestBase, ICommand<string>;
-            public sealed record C1 : RequestBase, ICommand<string>;
+        public abstract record CommandBase : RequestBase, ICommand<string>;
+        public sealed record C1 : RequestBase, ICommand<string>;
 
-            [PulseHandler<C1>]
-            public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
-                where TCmd : CommandBase, ICommand<TResult>
-            {
-                public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
-            }
-            """
+        [PulseHandler<C1>]
+        public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
+            where TCmd : CommandBase, ICommand<TResult>
+        {
+            public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
+        }
+        """
     )]
     [Arguments(
         "NestedGenericConstraint",
         """
-            public sealed record C1 : RequestBase, ICommand<string>;
+        public sealed record C1 : RequestBase, ICommand<string>;
 
-            [PulseHandler<C1>]
-            public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
-                where TCmd : ICommand<TResult>, IComparable<TCmd>
-            {
-                public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
-            }
-            """
+        [PulseHandler<C1>]
+        public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
+            where TCmd : ICommand<TResult>, IComparable<TCmd>
+        {
+            public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
+        }
+        """
     )]
     [Arguments(
         "StructConstraintOnResultTypeParameter",
         """
-            public sealed record Q1 : RequestBase, IQuery<string>;
+        public sealed record Q1 : RequestBase, IQuery<string>;
 
-            [PulseHandler<Q1>]
-            public sealed class G1<TQuery, TResult> : IQueryHandler<TQuery, TResult>
-                where TQuery : IQuery<TResult>
-                where TResult : struct
-            {
-                public Task<TResult> HandleAsync(TQuery query, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult));
-            }
-            """
+        [PulseHandler<Q1>]
+        public sealed class G1<TQuery, TResult> : IQueryHandler<TQuery, TResult>
+            where TQuery : IQuery<TResult>
+            where TResult : struct
+        {
+            public Task<TResult> HandleAsync(TQuery query, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult));
+        }
+        """
     )]
     [Arguments(
         "UnmanagedConstraintOnResultTypeParameter",
         """
-            public sealed record Q1 : RequestBase, IQuery<string>;
+        public sealed record Q1 : RequestBase, IQuery<string>;
 
-            [PulseHandler<Q1>]
-            public sealed class G1<TQuery, TResult> : IQueryHandler<TQuery, TResult>
-                where TQuery : IQuery<TResult>
-                where TResult : unmanaged
-            {
-                public Task<TResult> HandleAsync(TQuery query, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult));
-            }
-            """
+        [PulseHandler<Q1>]
+        public sealed class G1<TQuery, TResult> : IQueryHandler<TQuery, TResult>
+            where TQuery : IQuery<TResult>
+            where TResult : unmanaged
+        {
+            public Task<TResult> HandleAsync(TQuery query, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult));
+        }
+        """
     )]
     [Arguments(
         "ArrayConstraint",
         """
-            public sealed record C1 : RequestBase, ICommand<string>;
+        public sealed record C1 : RequestBase, ICommand<string>;
 
-            [PulseHandler<C1>]
-            public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
-                where TCmd : ICommand<TResult>, IComparable<TResult[]>
-            {
-                public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
-            }
-            """
+        [PulseHandler<C1>]
+        public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
+            where TCmd : ICommand<TResult>, IComparable<TResult[]>
+        {
+            public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
+        }
+        """
     )]
     [Arguments(
         "StructConstraintOnNullableResultTypeParameter",
         """
-            public sealed record C1 : RequestBase, ICommand<int?>;
+        public sealed record C1 : RequestBase, ICommand<int?>;
 
-            [PulseHandler<C1>]
-            public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
-                where TCmd : ICommand<TResult>
-                where TResult : struct
-            {
-                public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult));
-            }
-            """
+        [PulseHandler<C1>]
+        public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
+            where TCmd : ICommand<TResult>
+            where TResult : struct
+        {
+            public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult));
+        }
+        """
     )]
     [Arguments(
         "ClassConstraintOnStreamQueryResult",
         """
-            public sealed record S1 : RequestBase, IStreamQuery<int>;
+        public sealed record S1 : RequestBase, IStreamQuery<int>;
 
-            [PulseHandler<S1>]
-            public sealed class G1<TQuery, TResult> : IStreamQueryHandler<TQuery, TResult>
-                where TQuery : IStreamQuery<TResult>
-                where TResult : class
-            {
-                public IAsyncEnumerable<TResult> HandleAsync(TQuery request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-            }
-            """
+        [PulseHandler<S1>]
+        public sealed class G1<TQuery, TResult> : IStreamQueryHandler<TQuery, TResult>
+            where TQuery : IStreamQuery<TResult>
+            where TResult : class
+        {
+            public IAsyncEnumerable<TResult> HandleAsync(TQuery request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        }
+        """
     )]
     [Arguments(
         "ExtraInterfaceConstraintOnEventHandler",
         """
-            public sealed record E1 : IEvent
-            {
-                public string Id { get; init; } = Guid.NewGuid().ToString();
-                public string? CausationId { get; set; }
-                public string? CorrelationId { get; set; }
-                public DateTimeOffset? PublishedAt { get; set; }
-            }
+        public sealed record E1 : IEvent
+        {
+            public string Id { get; init; } = Guid.NewGuid().ToString();
+            public string? CausationId { get; set; }
+            public string? CorrelationId { get; set; }
+            public DateTimeOffset? PublishedAt { get; set; }
+        }
 
-            [PulseHandler<E1>]
-            public sealed class G1<TEvent> : IEventHandler<TEvent>
-                where TEvent : IEvent, IMarker
-            {
-                public Task HandleAsync(TEvent message, CancellationToken cancellationToken = default) => Task.CompletedTask;
-            }
-            """
+        [PulseHandler<E1>]
+        public sealed class G1<TEvent> : IEventHandler<TEvent>
+            where TEvent : IEvent, IMarker
+        {
+            public Task HandleAsync(TEvent message, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        }
+        """
     )]
     [Arguments(
         "InterfaceNestedInGenericClassConstraint",
         """
-            public class Outer<T>
-            {
-                public interface IInner { }
-            }
+        public class Outer<T>
+        {
+            public interface IInner { }
+        }
 
-            public sealed record C1 : RequestBase, ICommand<string>;
+        public sealed record C1 : RequestBase, ICommand<string>;
 
-            [PulseHandler<C1>]
-            public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
-                where TCmd : ICommand<TResult>, Outer<int>.IInner
-            {
-                public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
-            }
-            """
+        [PulseHandler<C1>]
+        public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
+            where TCmd : ICommand<TResult>, Outer<int>.IInner
+        {
+            public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
+        }
+        """
     )]
     public async Task WhenGenericHandlerConstraintNotSatisfiedThenPulse006ReportedAndNoGeneratedCodeErrors(
         string scenario,
@@ -269,156 +269,156 @@ public class PulseHandlerGeneratorConstraintTests
     [Arguments(
         "NestedGenericConstraintSatisfied",
         """
-            public sealed record C1 : RequestBase, ICommand<string>;
+        public sealed record C1 : RequestBase, ICommand<string>;
 
-            [PulseHandler<C1>]
-            public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
-                where TCmd : class, ICommand<TResult>, IEquatable<TCmd>, new()
-                where TResult : notnull
-            {
-                public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
-            }
-            """,
+        [PulseHandler<C1>]
+        public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
+            where TCmd : class, ICommand<TResult>, IEquatable<TCmd>, new()
+            where TResult : notnull
+        {
+            public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
+        }
+        """,
         "global::G1<global::C1, string>"
     )]
     [Arguments(
         "BaseTypeAndValueTypeConstraintsSatisfied",
         """
-            public abstract record CommandBase : RequestBase, ICommand<int>;
-            public sealed record C1 : CommandBase, IMarker;
+        public abstract record CommandBase : RequestBase, ICommand<int>;
+        public sealed record C1 : CommandBase, IMarker;
 
-            [PulseHandler<C1>]
-            public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
-                where TCmd : CommandBase, ICommand<TResult>, IMarker
-                where TResult : unmanaged
-            {
-                public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult));
-            }
-            """,
+        [PulseHandler<C1>]
+        public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
+            where TCmd : CommandBase, ICommand<TResult>, IMarker
+            where TResult : unmanaged
+        {
+            public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult));
+        }
+        """,
         "global::G1<global::C1, int>"
     )]
     [Arguments(
         "ValueTypeMessageWithNewConstraintSatisfied",
         """
-            public record struct C1 : ICommand<string>
-            {
-                public string? CausationId { get; set; }
-                public string? CorrelationId { get; set; }
-            }
+        public record struct C1 : ICommand<string>
+        {
+            public string? CausationId { get; set; }
+            public string? CorrelationId { get; set; }
+        }
 
-            [PulseHandler<C1>]
-            public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
-                where TCmd : ICommand<TResult>, new()
-            {
-                public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
-            }
-            """,
+        [PulseHandler<C1>]
+        public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
+            where TCmd : ICommand<TResult>, new()
+        {
+            public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
+        }
+        """,
         "global::G1<global::C1, string>"
     )]
     [Arguments(
         "ArrayConstraintSatisfied",
         """
-            public sealed record C1 : RequestBase, ICommand<string>, IComparable<string[]>
-            {
-                public int CompareTo(string[]? other) => 0;
-            }
+        public sealed record C1 : RequestBase, ICommand<string>, IComparable<string[]>
+        {
+            public int CompareTo(string[]? other) => 0;
+        }
 
-            [PulseHandler<C1>]
-            public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
-                where TCmd : ICommand<TResult>, IComparable<TResult[]>
-            {
-                public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
-            }
-            """,
+        [PulseHandler<C1>]
+        public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
+            where TCmd : ICommand<TResult>, IComparable<TResult[]>
+        {
+            public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
+        }
+        """,
         "global::G1<global::C1, string>"
     )]
     [Arguments(
         "EventHandlerConstraintsSatisfied",
         """
-            public record struct E1 : IEvent, IMarker
-            {
-                public E1() { }
-                public string Id { get; init; } = Guid.NewGuid().ToString();
-                public string? CausationId { get; set; }
-                public string? CorrelationId { get; set; }
-                public DateTimeOffset? PublishedAt { get; set; }
-            }
+        public record struct E1 : IEvent, IMarker
+        {
+            public E1() { }
+            public string Id { get; init; } = Guid.NewGuid().ToString();
+            public string? CausationId { get; set; }
+            public string? CorrelationId { get; set; }
+            public DateTimeOffset? PublishedAt { get; set; }
+        }
 
-            [PulseHandler<E1>]
-            public sealed class G1<TEvent> : IEventHandler<TEvent>
-                where TEvent : struct, IEvent, IMarker
-            {
-                public Task HandleAsync(TEvent message, CancellationToken cancellationToken = default) => Task.CompletedTask;
-            }
-            """,
+        [PulseHandler<E1>]
+        public sealed class G1<TEvent> : IEventHandler<TEvent>
+            where TEvent : struct, IEvent, IMarker
+        {
+            public Task HandleAsync(TEvent message, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        }
+        """,
         "global::G1<global::E1>"
     )]
     [Arguments(
         "NotNullConstraintOnNullableValueTypeResult",
         """
-            public sealed record C1 : RequestBase, ICommand<int?>;
+        public sealed record C1 : RequestBase, ICommand<int?>;
 
-            [PulseHandler<C1>]
-            public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
-                where TCmd : ICommand<TResult>
-                where TResult : notnull
-            {
-                public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
-            }
-            """,
+        [PulseHandler<C1>]
+        public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
+            where TCmd : ICommand<TResult>
+            where TResult : notnull
+        {
+            public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
+        }
+        """,
         "global::G1<global::C1, int?>"
     )]
     [Arguments(
         "NotNullConstraintOnNullableReferenceTypeResult",
         """
-            public sealed record C1 : RequestBase, ICommand<string?>;
+        public sealed record C1 : RequestBase, ICommand<string?>;
 
-            [PulseHandler<C1>]
-            public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
-                where TCmd : ICommand<TResult>
-                where TResult : notnull
-            {
-                public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
-            }
-            """,
+        [PulseHandler<C1>]
+        public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
+            where TCmd : ICommand<TResult>
+            where TResult : notnull
+        {
+            public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
+        }
+        """,
         "global::G1<global::C1, string"
     )]
     [Arguments(
         "InterfaceNestedInGenericClassConstraintSatisfied",
         """
-            public class Outer<T>
-            {
-                public interface IInner { }
-            }
+        public class Outer<T>
+        {
+            public interface IInner { }
+        }
 
-            public sealed record C1 : RequestBase, ICommand<string>, Outer<int>.IInner;
+        public sealed record C1 : RequestBase, ICommand<string>, Outer<int>.IInner;
 
-            [PulseHandler<C1>]
-            public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
-                where TCmd : ICommand<TResult>, Outer<int>.IInner
-            {
-                public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
-            }
-            """,
+        [PulseHandler<C1>]
+        public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
+            where TCmd : ICommand<TResult>, Outer<int>.IInner
+        {
+            public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
+        }
+        """,
         "global::G1<global::C1, string>"
     )]
     [Arguments(
         "TypeInGenericClassWithTypeParameterConstraintSatisfied",
         """
-            public class Outer<T>
-            {
-                public interface IInner<U> { }
-            }
+        public class Outer<T>
+        {
+            public interface IInner<U> { }
+        }
 
-            public sealed record C1 : RequestBase, ICommand<string>, Outer<string>.IInner<C1>;
+        public sealed record C1 : RequestBase, ICommand<string>, Outer<string>.IInner<C1>;
 
-            [PulseHandler<C1>]
-            public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
-                where TCmd : ICommand<TResult>, Outer<TResult>.IInner<TCmd>
-            {
-                public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
-            }
-            """,
+        [PulseHandler<C1>]
+        public sealed class G1<TCmd, TResult> : ICommandHandler<TCmd, TResult>
+            where TCmd : ICommand<TResult>, Outer<TResult>.IInner<TCmd>
+        {
+            public Task<TResult> HandleAsync(TCmd command, CancellationToken cancellationToken = default) => Task.FromResult(default(TResult)!);
+        }
+        """,
         "global::G1<global::C1, string>"
     )]
     public async Task WhenGenericHandlerConstraintsSatisfiedThenRegistrationGeneratedWithoutErrors(
@@ -442,44 +442,44 @@ public class PulseHandlerGeneratorConstraintTests
     [Arguments(
         "ConcreteHandlerWithSeveralEventHandlerInterfaces",
         """
-            public sealed record E1 : IEvent
-            {
-                public string Id { get; init; } = Guid.NewGuid().ToString();
-                public string? CausationId { get; set; }
-                public string? CorrelationId { get; set; }
-                public DateTimeOffset? PublishedAt { get; set; }
-            }
+        public sealed record E1 : IEvent
+        {
+            public string Id { get; init; } = Guid.NewGuid().ToString();
+            public string? CausationId { get; set; }
+            public string? CorrelationId { get; set; }
+            public DateTimeOffset? PublishedAt { get; set; }
+        }
 
-            public sealed record E2 : IEvent
-            {
-                public string Id { get; init; } = Guid.NewGuid().ToString();
-                public string? CausationId { get; set; }
-                public string? CorrelationId { get; set; }
-                public DateTimeOffset? PublishedAt { get; set; }
-            }
+        public sealed record E2 : IEvent
+        {
+            public string Id { get; init; } = Guid.NewGuid().ToString();
+            public string? CausationId { get; set; }
+            public string? CorrelationId { get; set; }
+            public DateTimeOffset? PublishedAt { get; set; }
+        }
 
-            [PulseHandler<E2>]
-            public sealed class H1 : IEventHandler<E1>, IEventHandler<E2>
-            {
-                public Task HandleAsync(E1 message, CancellationToken cancellationToken = default) => Task.CompletedTask;
-                public Task HandleAsync(E2 message, CancellationToken cancellationToken = default) => Task.CompletedTask;
-            }
-            """,
+        [PulseHandler<E2>]
+        public sealed class H1 : IEventHandler<E1>, IEventHandler<E2>
+        {
+            public Task HandleAsync(E1 message, CancellationToken cancellationToken = default) => Task.CompletedTask;
+            public Task HandleAsync(E2 message, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        }
+        """,
         "IEventHandler<global::E2>, global::H1>"
     )]
     [Arguments(
         "ConcreteHandlerWithSeveralCommandHandlerInterfaces",
         """
-            public sealed record C1 : RequestBase, ICommand<string>;
-            public sealed record C2 : RequestBase, ICommand<int>;
+        public sealed record C1 : RequestBase, ICommand<string>;
+        public sealed record C2 : RequestBase, ICommand<int>;
 
-            [PulseHandler<C2>]
-            public sealed class H1 : ICommandHandler<C1, string>, ICommandHandler<C2, int>
-            {
-                public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                public Task<int> HandleAsync(C2 command, CancellationToken cancellationToken = default) => Task.FromResult(0);
-            }
-            """,
+        [PulseHandler<C2>]
+        public sealed class H1 : ICommandHandler<C1, string>, ICommandHandler<C2, int>
+        {
+            public Task<string> HandleAsync(C1 command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
+            public Task<int> HandleAsync(C2 command, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        }
+        """,
         "ICommandHandler<global::C2, int>, global::H1>"
     )]
     public async Task WhenConcreteHandlerImplementsSeveralHandlerInterfacesThenExplicitMessageTypeIsRegistered(
@@ -503,134 +503,134 @@ public class PulseHandlerGeneratorConstraintTests
     [Arguments(
         "ConcreteHandlerWithTwoCommandsOfSameResultType",
         """
-            public sealed record CmdA : RequestBase, ICommand<string>;
-            public sealed record CmdB : RequestBase, ICommand<string>;
+        public sealed record CmdA : RequestBase, ICommand<string>;
+        public sealed record CmdB : RequestBase, ICommand<string>;
 
-            [PulseHandler<CmdA>]
-            [PulseHandler<CmdB>]
-            public sealed class Multi : ICommandHandler<CmdA, string>, ICommandHandler<CmdB, string>
-            {
-                public Task<string> HandleAsync(CmdA command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                public Task<string> HandleAsync(CmdB command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-            }
-            """,
+        [PulseHandler<CmdA>]
+        [PulseHandler<CmdB>]
+        public sealed class Multi : ICommandHandler<CmdA, string>, ICommandHandler<CmdB, string>
+        {
+            public Task<string> HandleAsync(CmdA command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
+            public Task<string> HandleAsync(CmdB command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
+        }
+        """,
         "ICommandHandler<global::CmdA, string>>(",
         "ICommandHandler<global::CmdB, string>>("
     )]
     [Arguments(
         "ConcreteHandlerWithTwoQueries",
         """
-            public sealed record QryA : RequestBase, IQuery<string>;
-            public sealed record QryB : RequestBase, IQuery<int>;
+        public sealed record QryA : RequestBase, IQuery<string>;
+        public sealed record QryB : RequestBase, IQuery<int>;
 
-            [PulseHandler<QryA>]
-            [PulseHandler<QryB>]
-            public sealed class Multi : IQueryHandler<QryA, string>, IQueryHandler<QryB, int>
-            {
-                public Task<string> HandleAsync(QryA query, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                public Task<int> HandleAsync(QryB query, CancellationToken cancellationToken = default) => Task.FromResult(0);
-            }
-            """,
+        [PulseHandler<QryA>]
+        [PulseHandler<QryB>]
+        public sealed class Multi : IQueryHandler<QryA, string>, IQueryHandler<QryB, int>
+        {
+            public Task<string> HandleAsync(QryA query, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
+            public Task<int> HandleAsync(QryB query, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        }
+        """,
         "IQueryHandler<global::QryA, string>>(",
         "IQueryHandler<global::QryB, int>>("
     )]
     [Arguments(
         "ConcreteHandlerWithTwoStreamQueries",
         """
-            public sealed record SqA : RequestBase, IStreamQuery<string>;
-            public sealed record SqB : RequestBase, IStreamQuery<string>;
+        public sealed record SqA : RequestBase, IStreamQuery<string>;
+        public sealed record SqB : RequestBase, IStreamQuery<string>;
 
-            [PulseHandler<SqA>]
-            [PulseHandler<SqB>]
-            public sealed class Multi : IStreamQueryHandler<SqA, string>, IStreamQueryHandler<SqB, string>
+        [PulseHandler<SqA>]
+        [PulseHandler<SqB>]
+        public sealed class Multi : IStreamQueryHandler<SqA, string>, IStreamQueryHandler<SqB, string>
+        {
+            public IAsyncEnumerable<string> HandleAsync(SqA request, CancellationToken cancellationToken = default) => Empty();
+            public IAsyncEnumerable<string> HandleAsync(SqB request, CancellationToken cancellationToken = default) => Empty();
+
+            private static async IAsyncEnumerable<string> Empty()
             {
-                public IAsyncEnumerable<string> HandleAsync(SqA request, CancellationToken cancellationToken = default) => Empty();
-                public IAsyncEnumerable<string> HandleAsync(SqB request, CancellationToken cancellationToken = default) => Empty();
-
-                private static async IAsyncEnumerable<string> Empty()
-                {
-                    await Task.CompletedTask;
-                    yield break;
-                }
+                await Task.CompletedTask;
+                yield break;
             }
-            """,
+        }
+        """,
         "IStreamQueryHandler<global::SqA, string>>(",
         "IStreamQueryHandler<global::SqB, string>>("
     )]
     [Arguments(
         "GenericHandlerWithOpenAndClosedCommandInterface",
         """
-            public sealed record StrCmd : RequestBase, ICommand<string>;
-            public sealed record Fixed : RequestBase, ICommand<int>;
+        public sealed record StrCmd : RequestBase, ICommand<string>;
+        public sealed record Fixed : RequestBase, ICommand<int>;
 
-            [PulseHandler<StrCmd>]
-            public sealed class G<T> : ICommandHandler<T, string>, ICommandHandler<Fixed, int>
-                where T : ICommand<string>
-            {
-                public Task<string> HandleAsync(T command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                public Task<int> HandleAsync(Fixed command, CancellationToken cancellationToken = default) => Task.FromResult(0);
-            }
-            """,
+        [PulseHandler<StrCmd>]
+        public sealed class G<T> : ICommandHandler<T, string>, ICommandHandler<Fixed, int>
+            where T : ICommand<string>
+        {
+            public Task<string> HandleAsync(T command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
+            public Task<int> HandleAsync(Fixed command, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        }
+        """,
         "ICommandHandler<global::StrCmd, string>, global::G<global::StrCmd>>",
         null
     )]
     [Arguments(
         "ConcreteHandlerForSecondResultOfMessageWithSeveralResults",
         """
-            public sealed record Both : RequestBase, ICommand<string>, ICommand<int>;
+        public sealed record Both : RequestBase, ICommand<string>, ICommand<int>;
 
-            [PulseHandler<Both>]
-            public sealed class H : ICommandHandler<Both, int>
-            {
-                public Task<int> HandleAsync(Both command, CancellationToken cancellationToken = default) => Task.FromResult(0);
-            }
-            """,
+        [PulseHandler<Both>]
+        public sealed class H : ICommandHandler<Both, int>
+        {
+            public Task<int> HandleAsync(Both command, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        }
+        """,
         "ICommandHandler<global::Both, int>, global::H>",
         null
     )]
     [Arguments(
         "ConcreteHandlerWithDifferentTupleElementNames",
         """
-            public sealed record TupleCmd : RequestBase, ICommand<(int A, int B)>;
+        public sealed record TupleCmd : RequestBase, ICommand<(int A, int B)>;
 
-            [PulseHandler<TupleCmd>]
-            public sealed class H : ICommandHandler<TupleCmd, (int X, int Y)>
-            {
-                public Task<(int X, int Y)> HandleAsync(TupleCmd command, CancellationToken cancellationToken = default) => Task.FromResult((0, 0));
-            }
-            """,
+        [PulseHandler<TupleCmd>]
+        public sealed class H : ICommandHandler<TupleCmd, (int X, int Y)>
+        {
+            public Task<(int X, int Y)> HandleAsync(TupleCmd command, CancellationToken cancellationToken = default) => Task.FromResult((0, 0));
+        }
+        """,
         "ICommandHandler<global::TupleCmd, (int X, int Y)>, global::H>",
         null
     )]
     [Arguments(
         "GenericHandlerWithSelfReferentialConstructedResult",
         """
-            public sealed record Result<T>;
-            public sealed record Msg : RequestBase, ICommand<Result<Msg>>;
+        public sealed record Result<T>;
+        public sealed record Msg : RequestBase, ICommand<Result<Msg>>;
 
-            [PulseHandler<Msg>]
-            public sealed class G<T> : ICommandHandler<T, Result<T>>
-                where T : ICommand<Result<T>>
-            {
-                public Task<Result<T>> HandleAsync(T command, CancellationToken cancellationToken = default) => Task.FromResult(new Result<T>());
-            }
-            """,
+        [PulseHandler<Msg>]
+        public sealed class G<T> : ICommandHandler<T, Result<T>>
+            where T : ICommand<Result<T>>
+        {
+            public Task<Result<T>> HandleAsync(T command, CancellationToken cancellationToken = default) => Task.FromResult(new Result<T>());
+        }
+        """,
         "ICommandHandler<global::Msg, global::Result<global::Msg>>, global::G<global::Msg>>",
         null
     )]
     [Arguments(
         "GenericHandlerWithOpenInterfaceOfOtherResultTypeAndMessageWithSeveralResults",
         """
-            public sealed record Both : RequestBase, ICommand<string>, ICommand<int>;
+        public sealed record Both : RequestBase, ICommand<string>, ICommand<int>;
 
-            [PulseHandler<Both>]
-            public sealed class G<T> : ICommandHandler<T, int>, ICommandHandler<Both, string>
-                where T : ICommand<int>
-            {
-                public Task<int> HandleAsync(T command, CancellationToken cancellationToken = default) => Task.FromResult(0);
-                public Task<string> HandleAsync(Both command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-            }
-            """,
+        [PulseHandler<Both>]
+        public sealed class G<T> : ICommandHandler<T, int>, ICommandHandler<Both, string>
+            where T : ICommand<int>
+        {
+            public Task<int> HandleAsync(T command, CancellationToken cancellationToken = default) => Task.FromResult(0);
+            public Task<string> HandleAsync(Both command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
+        }
+        """,
         "ICommandHandler<global::Both, int>, global::G<global::Both>>",
         null
     )]
@@ -660,30 +660,30 @@ public class PulseHandlerGeneratorConstraintTests
     [Arguments(
         "GenericHandlerWhereOnlyClosedInterfaceMatches",
         """
-            public sealed record Fixed : RequestBase, ICommand<int>;
+        public sealed record Fixed : RequestBase, ICommand<int>;
 
-            [PulseHandler<Fixed>]
-            public sealed class G<T> : ICommandHandler<T, string>, ICommandHandler<Fixed, int>
-                where T : ICommand<string>
-            {
-                public Task<string> HandleAsync(T command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-                public Task<int> HandleAsync(Fixed command, CancellationToken cancellationToken = default) => Task.FromResult(0);
-            }
-            """,
+        [PulseHandler<Fixed>]
+        public sealed class G<T> : ICommandHandler<T, string>, ICommandHandler<Fixed, int>
+            where T : ICommand<string>
+        {
+            public Task<string> HandleAsync(T command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
+            public Task<int> HandleAsync(Fixed command, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        }
+        """,
         "ICommandHandler<global::Fixed, string>"
     )]
     [Arguments(
         "ConcreteHandlerWithoutInterfaceForMessage",
         """
-            public sealed record CmdA : RequestBase, ICommand<string>;
-            public sealed record CmdB : RequestBase, ICommand<string>;
+        public sealed record CmdA : RequestBase, ICommand<string>;
+        public sealed record CmdB : RequestBase, ICommand<string>;
 
-            [PulseHandler<CmdB>]
-            public sealed class H1 : ICommandHandler<CmdA, string>
-            {
-                public Task<string> HandleAsync(CmdA command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
-            }
-            """,
+        [PulseHandler<CmdB>]
+        public sealed class H1 : ICommandHandler<CmdA, string>
+        {
+            public Task<string> HandleAsync(CmdA command, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
+        }
+        """,
         "global::CmdB"
     )]
     public async Task WhenNoImplementedHandlerInterfaceFitsMessageAndResultTypeThenPulse006Reported(
