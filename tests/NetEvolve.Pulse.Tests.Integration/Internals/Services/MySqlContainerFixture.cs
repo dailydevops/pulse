@@ -24,7 +24,7 @@ public sealed class MySqlContainerFixture : IAsyncDisposable, IAsyncInitializer
 
     public static string UserName => "root";
 
-    public ValueTask DisposeAsync() => _container.DisposeAsync();
+    public ValueTask DisposeAsync() => _container.DisposeIgnoringDockerErrorsAsync();
 
     public async Task InitializeAsync() => await _container.StartAsync().ConfigureAwait(false);
 }

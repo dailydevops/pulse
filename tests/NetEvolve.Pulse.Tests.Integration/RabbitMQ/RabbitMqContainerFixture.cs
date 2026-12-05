@@ -1,6 +1,7 @@
 ﻿namespace NetEvolve.Pulse.Tests.Integration.RabbitMQ;
 
 using Microsoft.Extensions.Logging.Abstractions;
+using NetEvolve.Pulse.Tests.Integration.Internals;
 using Testcontainers.RabbitMq;
 using TUnit.Core.Interfaces;
 
@@ -21,7 +22,7 @@ public sealed class RabbitMqContainerFixture : IAsyncDisposable, IAsyncInitializ
     public string ConnectionString => _container.GetConnectionString();
 
     /// <inheritdoc />
-    public ValueTask DisposeAsync() => _container.DisposeAsync();
+    public ValueTask DisposeAsync() => _container.DisposeIgnoringDockerErrorsAsync();
 
     /// <inheritdoc />
     public async Task InitializeAsync() => await _container.StartAsync().ConfigureAwait(false);

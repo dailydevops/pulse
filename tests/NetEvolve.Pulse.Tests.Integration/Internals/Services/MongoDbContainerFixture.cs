@@ -14,7 +14,7 @@ public sealed class MongoDbContainerFixture : IAsyncDisposable, IAsyncInitialize
 
     public string ConnectionString => _container.GetConnectionString();
 
-    public ValueTask DisposeAsync() => _container.DisposeAsync();
+    public ValueTask DisposeAsync() => _container.DisposeIgnoringDockerErrorsAsync();
 
     public async Task InitializeAsync() => await _container.StartAsync().ConfigureAwait(false);
 }

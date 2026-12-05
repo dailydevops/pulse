@@ -48,7 +48,7 @@ public sealed class SqlServerContainerFixture : IAsyncDisposable, IAsyncInitiali
         }
     }
 
-    public ValueTask DisposeAsync() => _container?.DisposeAsync() ?? ValueTask.CompletedTask;
+    public ValueTask DisposeAsync() => _container.DisposeIgnoringDockerErrorsAsync();
 
     public async Task InitializeAsync()
     {
