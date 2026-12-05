@@ -13,7 +13,7 @@ public sealed class PostgreSqlContainerFixture : IAsyncDisposable, IAsyncInitial
 
     public string ConnectionString => _container.GetConnectionString() + ";Include Error Detail=true;";
 
-    public ValueTask DisposeAsync() => _container.DisposeAsync();
+    public ValueTask DisposeAsync() => _container.DisposeIgnoringDockerErrorsAsync();
 
     public async Task InitializeAsync() => await _container.StartAsync().ConfigureAwait(false);
 

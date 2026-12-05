@@ -16,7 +16,7 @@ public sealed class CosmosDbContainerFixture : IAsyncDisposable, IAsyncInitializ
 
     public System.Net.Http.HttpMessageHandler HttpMessageHandler => _container.HttpMessageHandler;
 
-    public ValueTask DisposeAsync() => _container.DisposeAsync();
+    public ValueTask DisposeAsync() => _container.DisposeIgnoringDockerErrorsAsync();
 
     public async Task InitializeAsync() => await _container.StartAsync().ConfigureAwait(false);
 }
