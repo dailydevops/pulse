@@ -1,6 +1,7 @@
 ﻿namespace NetEvolve.Pulse.Tests.Integration.Kafka;
 
 using Microsoft.Extensions.Logging.Abstractions;
+using NetEvolve.Pulse.Tests.Integration.Internals;
 using Testcontainers.Kafka;
 using TUnit.Core.Interfaces;
 
@@ -32,7 +33,7 @@ public sealed class KafkaContainerFixture : IAsyncDisposable, IAsyncInitializer
     public string ConnectionString => _container.GetBootstrapAddress();
 
     /// <inheritdoc />
-    public ValueTask DisposeAsync() => _container.DisposeAsync();
+    public ValueTask DisposeAsync() => _container.DisposeIgnoringDockerErrorsAsync();
 
     /// <inheritdoc />
     public async Task InitializeAsync() => await _container.StartAsync().ConfigureAwait(false);
