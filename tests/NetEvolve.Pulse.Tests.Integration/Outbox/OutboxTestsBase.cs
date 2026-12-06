@@ -889,7 +889,9 @@ public abstract class OutboxTestsBase(IServiceFixture databaseServiceFixture, IS
 
                     _ = await Assert.That(secondBatch).IsEmpty();
                 },
-                cancellationToken
+                cancellationToken,
+                configureServices: services =>
+                    services.Configure<OutboxProcessorOptions>(options => options.DisableProcessing = true)
             )
             .ConfigureAwait(false);
 
