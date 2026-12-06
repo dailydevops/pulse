@@ -68,13 +68,15 @@ internal sealed class MongoDbOutboxManagement : IOutboxManagement
         var filter = Builders<OutboxDocument>.Filter.Eq(d => d.Status, (int)OutboxMessageStatus.DeadLetter);
         var sort = Builders<OutboxDocument>.Sort.Descending(d => d.UpdatedAt).Descending(d => d.Id);
 
-        var docs = await GetCollection()
-            .Find(filter)
-            .Sort(sort)
-            .Skip(page * pageSize)
-            .Limit(pageSize)
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
+        var options = new FindOptions<OutboxDocument>
+        {
+            Sort = sort,
+            Skip = page * pageSize,
+            Limit = pageSize,
+        };
+
+        using var cursor = await GetCollection().FindAsync(filter, options, cancellationToken).ConfigureAwait(false);
+        var docs = await cursor.ToListAsync(cancellationToken).ConfigureAwait(false);
 
         return docs.ConvertAll(OutboxDocumentMapper.ToOutboxMessage);
     }
@@ -92,7 +94,10 @@ internal sealed class MongoDbOutboxManagement : IOutboxManagement
             Builders<OutboxDocument>.Filter.Eq(d => d.Id, messageId)
         );
 
-        var doc = await GetCollection().Find(filter).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        using var cursor = await GetCollection()
+            .FindAsync(filter, new FindOptions<OutboxDocument> { Limit = 1 }, cancellationToken)
+            .ConfigureAwait(false);
+        var doc = await cursor.FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
 
         return doc is null ? null : OutboxDocumentMapper.ToOutboxMessage(doc);
     }
@@ -182,13 +187,15 @@ internal sealed class MongoDbOutboxManagement : IOutboxManagement
             : Builders<OutboxDocument>.Filter.Empty;
         var sort = Builders<OutboxDocument>.Sort.Descending(d => d.UpdatedAt).Descending(d => d.Id);
 
-        var docs = await GetCollection()
-            .Find(filter)
-            .Sort(sort)
-            .Skip(page * pageSize)
-            .Limit(pageSize)
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
+        var options = new FindOptions<OutboxDocument>
+        {
+            Sort = sort,
+            Skip = page * pageSize,
+            Limit = pageSize,
+        };
+
+        using var cursor = await GetCollection().FindAsync(filter, options, cancellationToken).ConfigureAwait(false);
+        var docs = await cursor.ToListAsync(cancellationToken).ConfigureAwait(false);
 
         return docs.ConvertAll(OutboxDocumentMapper.ToOutboxMessage);
     }
@@ -200,7 +207,10 @@ internal sealed class MongoDbOutboxManagement : IOutboxManagement
 
         var filter = Builders<OutboxDocument>.Filter.Eq(d => d.Id, messageId);
 
-        var doc = await GetCollection().Find(filter).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        using var cursor = await GetCollection()
+            .FindAsync(filter, new FindOptions<OutboxDocument> { Limit = 1 }, cancellationToken)
+            .ConfigureAwait(false);
+        var doc = await cursor.FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
 
         return doc is null ? null : OutboxDocumentMapper.ToOutboxMessage(doc);
     }
