@@ -149,7 +149,7 @@ public sealed class PulseGrpcStreamServiceTests
                 writer,
                 new TestServerCallContext(cts.Token)
             );
-            await writer.WriteStarted.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await writer.WaitWriteStartedAsync(cancellationToken).ConfigureAwait(false);
             await cts.CancelAsync().ConfigureAwait(false);
             await stream.ConfigureAwait(false);
         });
