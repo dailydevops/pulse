@@ -156,11 +156,15 @@ public sealed class HttpCorrelationRequestInterceptorTests
 
         using var scope = provider.CreateScope();
 
-        // HttpCorrelationAccessor caches the correlation ID in a private field; set it via reflection
-        // to simulate an incoming HTTP request that has already populated the correlation ID.
         var accessor = scope.ServiceProvider.GetRequiredService<IHttpCorrelationAccessor>();
-        var field = accessor.GetType().GetField("_correlationId", BindingFlags.NonPublic | BindingFlags.Instance);
-        field!.SetValue(accessor, httpId);
+        // The accessor setter is not part of the public surface; set it by name to simulate an incoming HTTP request.
+        accessor
+            .GetType()
+            .GetProperty(
+                nameof(IHttpCorrelationAccessor.CorrelationId),
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
+            )!
+            .SetValue(accessor, httpId);
 
         var interceptor = new HttpCorrelationRequestInterceptor<TestCommand, string>(scope.ServiceProvider);
         var request = new TestCommand { CorrelationId = null };
@@ -204,8 +208,14 @@ public sealed class HttpCorrelationRequestInterceptorTests
 
         using var scope = provider.CreateScope();
         var accessor = scope.ServiceProvider.GetRequiredService<IHttpCorrelationAccessor>();
-        var field = accessor.GetType().GetField("_correlationId", BindingFlags.NonPublic | BindingFlags.Instance);
-        field!.SetValue(accessor, httpId);
+        // The accessor setter is not part of the public surface; set it by name to simulate an incoming HTTP request.
+        accessor
+            .GetType()
+            .GetProperty(
+                nameof(IHttpCorrelationAccessor.CorrelationId),
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
+            )!
+            .SetValue(accessor, httpId);
 
         var interceptor = new HttpCorrelationRequestInterceptor<TestCommand, string>(scope.ServiceProvider);
         var request = new TestCommand { CorrelationId = string.Empty };
