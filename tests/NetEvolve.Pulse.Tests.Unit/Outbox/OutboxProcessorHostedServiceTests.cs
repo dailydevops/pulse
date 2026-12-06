@@ -1100,13 +1100,13 @@ public sealed class OutboxProcessorHostedServiceTests
             }
         };
 
-        var durationRecorded = false;
+        var durationRecorded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         meterListener.SetMeasurementEventCallback<double>(
             (instrument, _, _, _) =>
             {
                 if (string.Equals(instrument.Name, "pulse.outbox.processing.duration", StringComparison.Ordinal))
                 {
-                    Volatile.Write(ref durationRecorded, value: true);
+                    _ = durationRecorded.TrySetResult();
                 }
             }
         );
@@ -1128,16 +1128,15 @@ public sealed class OutboxProcessorHostedServiceTests
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         await service.StartAsync(cts.Token).ConfigureAwait(false);
 
-        // Wait deterministically for a poll cycle (ProcessingDurationHistogram.Record runs right
-        // after ProcessBatchAsync completes within that same cycle) instead of a fixed delay,
-        // which was flaky under CI load.
+        // Wait for the measurement itself. A poll signal is not enough: the pending-count refresh signals a
+        // poll before ProcessBatchAsync finishes, so cancelling right after it can skip the Record call.
         using var timeoutCts = CreateSignalTimeout(cancellationToken);
-        await repository.WaitForPollAsync(1, timeoutCts.Token).ConfigureAwait(false);
+        await durationRecorded.Task.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
 
         await cts.CancelAsync().ConfigureAwait(false);
         await service.StopAsync(cancellationToken).ConfigureAwait(false);
 
-        _ = await Assert.That(Volatile.Read(ref durationRecorded)).IsTrue();
+        _ = await Assert.That(durationRecorded.Task.IsCompletedSuccessfully).IsTrue();
     }
 
     [Test]
