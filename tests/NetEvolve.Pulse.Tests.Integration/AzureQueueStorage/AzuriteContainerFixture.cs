@@ -11,7 +11,7 @@ using TUnit.Core.Interfaces;
 public sealed class AzuriteContainerFixture : IAsyncDisposable, IAsyncInitializer
 {
     private readonly AzuriteContainer _container = new AzuriteBuilder( /*dockerimage*/
-        "mcr.microsoft.com/azure-storage/azurite:3.37.0"
+        "mcr.microsoft.com/azure-storage/azurite:3.38.0"
     )
         .WithLogger(NullLogger.Instance)
         .Build();
