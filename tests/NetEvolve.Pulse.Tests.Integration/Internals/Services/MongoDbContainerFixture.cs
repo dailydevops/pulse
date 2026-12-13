@@ -7,7 +7,7 @@ using TUnit.Core.Interfaces;
 public sealed class MongoDbContainerFixture : IAsyncDisposable, IAsyncInitializer
 {
     private readonly MongoDbContainer _container = new MongoDbBuilder( /*dockerimage*/
-        "mongo:7.0.50"
+        "mongo:9.0.9"
     )
         .WithLogger(NullLogger.Instance)
         .Build();
