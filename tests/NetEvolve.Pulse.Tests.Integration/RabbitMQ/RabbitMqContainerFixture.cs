@@ -11,7 +11,7 @@ using TUnit.Core.Interfaces;
 public sealed class RabbitMqContainerFixture : IAsyncDisposable, IAsyncInitializer
 {
     private readonly RabbitMqContainer _container = new RabbitMqBuilder( /*dockerimage*/
-        "rabbitmq:4.4.1"
+        "rabbitmq:4.4.2"
     )
         .WithLogger(NullLogger.Instance)
         .Build();
