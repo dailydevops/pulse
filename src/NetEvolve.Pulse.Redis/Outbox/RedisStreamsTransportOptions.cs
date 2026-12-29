@@ -18,6 +18,10 @@ public sealed class RedisStreamsTransportOptions
     /// <summary>
     /// Gets or sets the name of the consumer within the consumer group.
     /// </summary>
+    /// <remarks>
+    /// Currently unused. <see cref="RedisStreamsMessageTransport"/> only publishes messages, so this
+    /// property is reserved for consumer-side reading.
+    /// </remarks>
     public string ConsumerName { get; set; } = Environment.MachineName;
 
     /// <summary>
