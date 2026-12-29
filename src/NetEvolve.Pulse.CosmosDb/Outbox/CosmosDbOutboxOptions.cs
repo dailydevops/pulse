@@ -101,6 +101,20 @@ public sealed class CosmosDbOutboxOptions
     public TimeSpan ProcessingLeaseTimeout { get; set; } = TimeSpan.FromMinutes(5);
 
     /// <summary>
+    /// Gets or sets a value indicating whether the management paging queries add <c>id</c> as tie-breaker.
+    /// Default: <see langword="false"/>.
+    /// </summary>
+    /// <remarks>
+    /// When <see langword="true"/>, <see cref="Extensibility.Outbox.IOutboxManagement.GetMessagesAsync"/> and
+    /// <see cref="Extensibility.Outbox.IOutboxManagement.GetDeadLetterMessagesAsync"/> sort by
+    /// <c>updatedAt DESC, id DESC</c>, so messages with identical <c>updatedAt</c> values neither repeat nor
+    /// disappear between pages. The container must have the composite index <c>(updatedAt DESC, id DESC)</c>;
+    /// without it Cosmos DB rejects the queries. Containers created for earlier versions lack that index, which is
+    /// why this option is opt-in. See the package README for the index definition.
+    /// </remarks>
+    public bool UseStablePaging { get; set; }
+
+    /// <summary>
     /// Gets the validation error for <see cref="PartitionKeyPath"/>, or <see langword="null"/> when it is
     /// <see cref="DefaultPartitionKeyPath"/>.
     /// </summary>
