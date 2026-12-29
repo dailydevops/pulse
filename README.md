@@ -22,7 +22,7 @@ NetEvolve Pulse delivers a high-performance CQRS mediator with an interceptor-en
 
 ### Integration Libraries
 
-- **NetEvolve.Pulse.AspNetCore** — ASP.NET Core Minimal API integration: `IEndpointRouteBuilder` extension methods that map mediator commands and queries directly to HTTP endpoints using the `CommandHttpMethod` enum (`Post`, `Put`, `Patch`, `Delete`) ([src/NetEvolve.Pulse.AspNetCore/README.md](src/NetEvolve.Pulse.AspNetCore/README.md))
+- **NetEvolve.Pulse.AspNetCore** — ASP.NET Core Minimal API integration: `IEndpointRouteBuilder` extension methods that map mediator commands, queries, and stream queries directly to HTTP endpoints (`MapCommand`, `MapQuery`, `MapStreamQuery`) using the `CommandHttpMethod` enum (`Post`, `Put`, `Patch`, `Delete`), SignalR stream query hubs via `MapStreamQueryHub`, and inspector endpoints for the outbox, audit trail, and command dead letters (`MapOutboxInspector`, `MapAuditInspector`, `MapCommandDeadLetterInspector`) ([src/NetEvolve.Pulse.AspNetCore/README.md](src/NetEvolve.Pulse.AspNetCore/README.md))
 - **NetEvolve.Pulse.AspNetCore.Grpc** — ASP.NET Core gRPC integration: `PulseGrpcStreamService<TQuery, TResponse>` exposes streaming queries as server-streaming RPCs with client cancellation, registered via `MapStreamQueryGrpc<TService>()` ([src/NetEvolve.Pulse.AspNetCore.Grpc/README.md](src/NetEvolve.Pulse.AspNetCore.Grpc/README.md))
 - **NetEvolve.Pulse.FluentValidation** — Automatic pre-handler validation via FluentValidation: resolves all `IValidator<TRequest>` instances and throws `ValidationException` on failure, with no impact when no validators are registered ([src/NetEvolve.Pulse.FluentValidation/README.md](src/NetEvolve.Pulse.FluentValidation/README.md))
 - **NetEvolve.Pulse.HttpCorrelation** — Automatically propagates the HTTP correlation ID from `IHttpCorrelationAccessor` into every `IRequest<TResponse>` and `IEvent` dispatched through the mediator, without overwriting a caller-set value ([src/NetEvolve.Pulse.HttpCorrelation/README.md](src/NetEvolve.Pulse.HttpCorrelation/README.md))
@@ -34,10 +34,15 @@ NetEvolve Pulse delivers a high-performance CQRS mediator with an interceptor-en
 - **NetEvolve.Pulse.EntityFramework** — Entity Framework Core persistence for the outbox pattern ([src/NetEvolve.Pulse.EntityFramework/README.md](src/NetEvolve.Pulse.EntityFramework/README.md))
 - **NetEvolve.Pulse.SqlServer** — SQL Server ADO.NET persistence for the outbox pattern ([src/NetEvolve.Pulse.SqlServer/README.md](src/NetEvolve.Pulse.SqlServer/README.md))
 - **NetEvolve.Pulse.PostgreSql** — PostgreSQL ADO.NET persistence for the outbox pattern using `Npgsql` with `FOR UPDATE SKIP LOCKED` for concurrent access ([src/NetEvolve.Pulse.PostgreSql/README.md](src/NetEvolve.Pulse.PostgreSql/README.md))
+- **NetEvolve.Pulse.MySql** — MySQL ADO.NET persistence for the outbox pattern and the idempotency store using `SELECT … FOR UPDATE SKIP LOCKED` ([src/NetEvolve.Pulse.MySql/README.md](src/NetEvolve.Pulse.MySql/README.md))
 - **NetEvolve.Pulse.SQLite** — SQLite embedded persistence for the outbox pattern, designed for edge and CLI scenarios ([src/NetEvolve.Pulse.SQLite/README.md](src/NetEvolve.Pulse.SQLite/README.md))
+- **NetEvolve.Pulse.MongoDB** — MongoDB persistence for the outbox pattern using the official MongoDB C# driver ([src/NetEvolve.Pulse.MongoDB/README.md](src/NetEvolve.Pulse.MongoDB/README.md))
+- **NetEvolve.Pulse.CosmosDb** — Azure Cosmos DB persistence for the outbox pattern with optimistic concurrency ([src/NetEvolve.Pulse.CosmosDb/README.md](src/NetEvolve.Pulse.CosmosDb/README.md))
+- **NetEvolve.Pulse.Redis** — Redis idempotency store and Redis Streams outbox transport using `StackExchange.Redis` ([src/NetEvolve.Pulse.Redis/README.md](src/NetEvolve.Pulse.Redis/README.md))
 
 #### Transport
 
+- **NetEvolve.Pulse.AzureQueueStorage** — Azure Queue Storage transport for the outbox pattern with connection string and managed identity support ([src/NetEvolve.Pulse.AzureQueueStorage/README.md](src/NetEvolve.Pulse.AzureQueueStorage/README.md))
 - **NetEvolve.Pulse.AzureServiceBus** — Azure Service Bus transport for the outbox pattern with dynamic topic routing and managed identity support ([src/NetEvolve.Pulse.AzureServiceBus/README.md](src/NetEvolve.Pulse.AzureServiceBus/README.md))
 - **NetEvolve.Pulse.Dapr** — Dapr pub/sub transport for the outbox pattern, publishing messages to any Dapr-supported broker via `DaprClient` ([src/NetEvolve.Pulse.Dapr/README.md](src/NetEvolve.Pulse.Dapr/README.md))
 - **NetEvolve.Pulse.Kafka** — Apache Kafka transport for the outbox pattern via the Confluent.Kafka producer ([src/NetEvolve.Pulse.Kafka/README.md](src/NetEvolve.Pulse.Kafka/README.md))
@@ -46,6 +51,10 @@ NetEvolve Pulse delivers a high-performance CQRS mediator with an interceptor-en
 #### Resilience
 
 - **NetEvolve.Pulse.Polly** — Polly v8 resilience policies integration for retry, circuit breaker, and timeout strategies ([src/NetEvolve.Pulse.Polly/README.md](src/NetEvolve.Pulse.Polly/README.md))
+
+### Samples
+
+- **NetEvolve.Pulse.Xample.Aot** — NativeAOT smoke application that exercises commands, queries, stream queries, events, and the outbox type round-trip; published and run on every pull request by `.github/workflows/aot.yml` ([samples/NetEvolve.Pulse.Xample.Aot](samples/NetEvolve.Pulse.Xample.Aot))
 
 ### Tests
 
@@ -56,20 +65,24 @@ NetEvolve Pulse delivers a high-performance CQRS mediator with an interceptor-en
 ## Features
 
 - Typed CQRS mediator with single-handler enforcement for commands and queries, plus fan-out event dispatch
-- Interceptor pipeline for logging, metrics, tracing, validation, retries, and other cross-cutting concerns via `IMediatorConfigurator`
+- Interceptor pipeline for logging, metrics, tracing, validation, retries, and other cross-cutting concerns via `IMediatorBuilder`
 - **Distributed query caching** via `ICacheableQuery<TResponse>` and `AddQueryCaching()` — transparent `IDistributedCache` integration with configurable `JsonSerializerOptions` and absolute/sliding expiration via `QueryCachingOptions`
+- **Stream queries** via `IStreamQueryHandler<TQuery, TResponse>` and `StreamQueryAsync`, exposed over HTTP with `MapStreamQuery`, over SignalR with `MapStreamQueryHub`, and over gRPC with `MapStreamQueryGrpc`
 - **Outbox pattern** with background processor for reliable event delivery via `AddOutbox()`
+- **Inspector endpoints** for operations: `MapOutboxInspector`, `MapAuditInspector`, and `MapCommandDeadLetterInspector` expose outbox messages, the audit trail, and command dead letters
+- **Audit trail, command dead letter store, and idempotency** to record handled messages, keep failed commands for replay, and enforce at-most-once command execution through persistence providers
+- **NativeAOT and trimming compatibility** for the core mediator pipeline, verified on every pull request (see [NativeAOT and Trimming](src/NetEvolve.Pulse/README.md#nativeaot-and-trimming))
 - OpenTelemetry-friendly hooks through `AddActivityAndMetrics()` and TimeProvider-aware flows for deterministic testing and scheduling
 - Minimal DI setup with `services.AddPulse(...)`, scoped lifetimes, and opt-in configurators per application
 - Contracts in `NetEvolve.Pulse.Extensibility` for framework-agnostic use or deep integration with ASP.NET Core
-- **ASP.NET Core Minimal API integration** via `NetEvolve.Pulse.AspNetCore`: map commands and queries directly to HTTP endpoints with `MapCommand<TCommand, TResponse>()`, `MapCommand<TCommand>()`, and `MapQuery<TQuery, TResponse>()` — no boilerplate lambdas needed
+- **ASP.NET Core Minimal API integration** via `NetEvolve.Pulse.AspNetCore`: map commands and queries directly to HTTP endpoints with `MapCommand<TCommand, TResponse>()`, `MapCommand<TCommand>()`, `MapQuery<TQuery, TResponse>()`, and `MapStreamQuery<TQuery, TResponse>()` — no boilerplate lambdas needed
 - **FluentValidation integration** via `AddFluentValidation()` — automatic pre-handler validation with failure aggregation and pass-through when no validators are registered
 - **HTTP correlation propagation** via `AddHttpCorrelationEnrichment()` — zero-effort correlation ID forwarding from HTTP headers into every mediator request and event
 - **Source generation** via `NetEvolve.Pulse.SourceGeneration` — `[PulseHandler]` and `[PulseHandler<TMessage>]` attributes generate compile-time DI registrations with configurable lifetimes; multi-interface handlers share a single instance within the configured lifetime; PULSE001–PULSE007 diagnostics
 - Parallel event dispatch with cancellation support to keep handlers responsive under load
 - Built-in primitives like `Void` to simplify command semantics without return values
-- **Multiple persistence providers**: Entity Framework Core, SQL Server ADO.NET, PostgreSQL ADO.NET, and SQLite embedded
-- **Multiple transport providers**: Azure Service Bus, Dapr pub/sub, RabbitMQ, and Apache Kafka
+- **Multiple persistence providers**: Entity Framework Core, SQL Server ADO.NET, PostgreSQL ADO.NET, MySQL ADO.NET, SQLite embedded, MongoDB, Azure Cosmos DB, and Redis (idempotency store)
+- **Multiple transport providers**: Azure Queue Storage, Azure Service Bus, Dapr pub/sub, RabbitMQ, Apache Kafka, and Redis Streams
 - **Polly v8 integration** for retry, circuit breaker, timeout, bulkhead, and fallback strategies
 - **Pluggable serialization** via `IPayloadSerializer` — default System.Text.Json implementation with full override capability for custom serializers (Newtonsoft.Json, MessagePack, etc.)
 
@@ -140,7 +153,7 @@ public sealed class CreateOrderHandler : ICommandHandler<CreateOrder, OrderCreat
 
 - Configure environment variables and connection details as required by your host application when integrating Pulse.
 - Align logging and tracing setup with your OpenTelemetry configuration if using `AddActivityAndMetrics()`.
-- Add custom configurators (validation, caching, retries) through `IMediatorConfigurator` extension methods.
+- Add custom configurators (validation, caching, retries) through `IMediatorBuilder` extension methods.
 
 ## Development
 
@@ -172,19 +185,27 @@ src/                 # Production libraries
 ├── NetEvolve.Pulse
 ├── NetEvolve.Pulse.AspNetCore
 ├── NetEvolve.Pulse.AspNetCore.Grpc
+├── NetEvolve.Pulse.AzureQueueStorage
 ├── NetEvolve.Pulse.AzureServiceBus
+├── NetEvolve.Pulse.CosmosDb
 ├── NetEvolve.Pulse.Dapr
 ├── NetEvolve.Pulse.EntityFramework
 ├── NetEvolve.Pulse.Extensibility
 ├── NetEvolve.Pulse.FluentValidation
 ├── NetEvolve.Pulse.HttpCorrelation
 ├── NetEvolve.Pulse.Kafka
+├── NetEvolve.Pulse.MongoDB
+├── NetEvolve.Pulse.MySql
 ├── NetEvolve.Pulse.Polly
 ├── NetEvolve.Pulse.PostgreSql
 ├── NetEvolve.Pulse.RabbitMQ
+├── NetEvolve.Pulse.Redis
 ├── NetEvolve.Pulse.SourceGeneration
 ├── NetEvolve.Pulse.SQLite
 └── NetEvolve.Pulse.SqlServer
+
+samples/             # Sample applications
+└── NetEvolve.Pulse.Xample.Aot
 
 tests/               # Test projects
 ├── NetEvolve.Pulse.Tests.Unit
@@ -211,19 +232,25 @@ This project adheres to the [Code of Conduct](CODE_OF_CONDUCT.md). Please report
 - [NetEvolve.Pulse project docs](src/NetEvolve.Pulse/README.md) for mediator and outbox usage
 - [NetEvolve.Pulse.AspNetCore docs](src/NetEvolve.Pulse.AspNetCore/README.md) for Minimal API endpoint mapping
 - [NetEvolve.Pulse.AspNetCore.Grpc docs](src/NetEvolve.Pulse.AspNetCore.Grpc/README.md) for gRPC server-streaming queries
+- [NetEvolve.Pulse.AzureQueueStorage docs](src/NetEvolve.Pulse.AzureQueueStorage/README.md) for Azure Queue Storage outbox transport
 - [NetEvolve.Pulse.AzureServiceBus docs](src/NetEvolve.Pulse.AzureServiceBus/README.md) for Azure Service Bus outbox transport
+- [NetEvolve.Pulse.CosmosDb docs](src/NetEvolve.Pulse.CosmosDb/README.md) for Azure Cosmos DB outbox persistence
 - [NetEvolve.Pulse.Dapr docs](src/NetEvolve.Pulse.Dapr/README.md) for Dapr pub/sub transport
 - [NetEvolve.Pulse.EntityFramework docs](src/NetEvolve.Pulse.EntityFramework/README.md) for Entity Framework outbox persistence
 - [NetEvolve.Pulse.Extensibility docs](src/NetEvolve.Pulse.Extensibility/README.md) for contract details
 - [NetEvolve.Pulse.FluentValidation docs](src/NetEvolve.Pulse.FluentValidation/README.md) for FluentValidation pipeline integration
 - [NetEvolve.Pulse.HttpCorrelation docs](src/NetEvolve.Pulse.HttpCorrelation/README.md) for HTTP correlation ID propagation
 - [NetEvolve.Pulse.Kafka docs](src/NetEvolve.Pulse.Kafka/README.md) for Apache Kafka outbox transport
+- [NetEvolve.Pulse.MongoDB docs](src/NetEvolve.Pulse.MongoDB/README.md) for MongoDB outbox persistence
+- [NetEvolve.Pulse.MySql docs](src/NetEvolve.Pulse.MySql/README.md) for MySQL ADO.NET outbox and idempotency persistence
 - [NetEvolve.Pulse.Polly docs](src/NetEvolve.Pulse.Polly/README.md) for Polly resilience policies
 - [NetEvolve.Pulse.PostgreSql docs](src/NetEvolve.Pulse.PostgreSql/README.md) for PostgreSQL ADO.NET outbox persistence
 - [NetEvolve.Pulse.RabbitMQ docs](src/NetEvolve.Pulse.RabbitMQ/README.md) for RabbitMQ outbox transport
+- [NetEvolve.Pulse.Redis docs](src/NetEvolve.Pulse.Redis/README.md) for the Redis idempotency store and Redis Streams transport
 - [NetEvolve.Pulse.SourceGeneration docs](src/NetEvolve.Pulse.SourceGeneration/README.md) for source generation and `[PulseHandler]` attribute
 - [NetEvolve.Pulse.SQLite docs](src/NetEvolve.Pulse.SQLite/README.md) for SQLite embedded outbox persistence
 - [NetEvolve.Pulse.SqlServer docs](src/NetEvolve.Pulse.SqlServer/README.md) for SQL Server ADO.NET outbox persistence
+- [NetEvolve.Pulse.Xample.Aot sample](samples/NetEvolve.Pulse.Xample.Aot) for the NativeAOT smoke application
 - [Contributing Guidelines](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md)
 
 ## Versioning

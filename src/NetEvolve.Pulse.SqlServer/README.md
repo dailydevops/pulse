@@ -108,6 +108,10 @@ The script creates:
 | `usp_GetOutboxMessage` | Returns a single message by ID, regardless of its status |
 | `usp_DismissOutboxMessage` | Permanently deletes a single dead-letter message |
 
+### Upgrading
+
+When upgrading from an earlier version, **re-run `OutboxMessage.sql`** against every database that hosts the outbox. The new management operations (`GetMessagesAsync`, `GetMessageAsync` and `DismissMessageAsync`) need the stored procedures `usp_GetOutboxMessages`, `usp_GetOutboxMessage` and `usp_DismissOutboxMessage`, and the dead-letter read procedures changed. The script is idempotent: it keeps the table and its data and recreates the stored procedures. Deploy it together with the package upgrade.
+
 ## Quick Start
 
 ### Outbox Pattern
