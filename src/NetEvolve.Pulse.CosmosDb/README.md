@@ -60,7 +60,7 @@ _ = await database.Database.CreateContainerIfNotExistsAsync(
     });
 ```
 
-Keep the default indexing policy (all paths indexed). The provider filters on `status`, `retryCount`, `nextRetryAt` and `updatedAt` and sorts by `_ts` and `updatedAt`.
+Keep the default indexing policy (all paths indexed). The provider filters on `status`, `retryCount`, `nextRetryAt` and `updatedAt` and sorts by `_ts` and `updatedAt`. Only when you enable `UseStablePaging`, add the composite index described in [Paging Order](#paging-order).
 
 With the `/id` partition key every document is its own logical partition. Point operations stay single-partition, but the recurring status queries (polling, retry polling, counts and cleanup) fan out to all physical partitions. Enable TTL cleanup to keep the container small and the fan-out inexpensive.
 
@@ -133,6 +133,7 @@ services.AddPulse(config => config
 | `PartitionKeyPath` | `string` | `/id` | Only `/id` is supported; other values fail validation at startup. The container must use `/id` (see [Container Setup](#container-setup)). |
 | `EnableTimeToLive` | `bool` | `false` | Sets the `ttl` property on documents that become `Completed` or `DeadLetter`, so the Cosmos DB TTL engine deletes them. All other documents (pending, processing, failed and replayed) get `ttl = -1`, so they never expire. Pending documents written by older versions have no `ttl` until they are claimed, so the container still requires `DefaultTimeToLive = -1`. |
 | `TtlSeconds` | `int` | `86400` (24 hours) | TTL in seconds for completed and dead-letter documents. Only applies when `EnableTimeToLive` is `true`. |
+| `UseStablePaging` | `bool` | `false` | Adds `c.id DESC` as tie-breaker to the management paging queries (`GetMessagesAsync`, `GetDeadLetterMessagesAsync`) so messages with identical `updatedAt` values page without duplicates or gaps. Requires the composite index `(updatedAt DESC, id DESC)` on the container (see [Paging Order](#paging-order)). |
 | `ProcessingLeaseTimeout` | `TimeSpan` | 5 minutes | How long a claimed message may stay in `Processing` before the next pending poll reclaims it, for example after a crash or shutdown. Must be greater than zero; other values fail validation at startup. |
 
 ## Concurrency
@@ -182,9 +183,26 @@ public class OutboxMonitorService
 | `GetMessageAsync(messageId)` | Returns a single message by ID, regardless of its status |
 | `DismissMessageAsync(messageId)` | Permanently deletes a single dead-letter message and returns whether one was deleted |
 
-### Known Limitation: Paging Order
+### Paging Order
 
-`GetDeadLetterMessagesAsync` and `GetMessagesAsync` sort by `updatedAt` (descending) only. A secondary sort by `id` would require a composite index that containers created for earlier versions do not have. Messages that share the same `updatedAt` value therefore have no guaranteed relative order and can shift between pages, so a message can appear on two pages or on none while you page through the results.
+`GetDeadLetterMessagesAsync` and `GetMessagesAsync` sort by `updatedAt` (descending) by default. Messages that share the same `updatedAt` value then have no guaranteed relative order and can shift between pages, so a message can appear on two pages or on none while you page through the results.
+
+Set `UseStablePaging = true` to append `c.id DESC` as tie-breaker (`ORDER BY c.updatedAt DESC, c.id DESC`). This requires the composite index `(updatedAt DESC, id DESC)`. Cosmos DB rejects the queries when the index is missing, so the option is off by default; containers created for earlier versions do not have the index. Add it before you enable the option:
+
+```csharp
+var container = cosmosClient.GetContainer("MyDatabase", "outbox_messages");
+var properties = (await container.ReadContainerAsync()).Resource;
+
+properties.IndexingPolicy.CompositeIndexes.Add(
+[
+    new CompositePath { Path = "/updatedAt", Order = CompositePathSortOrder.Descending },
+    new CompositePath { Path = "/id", Order = CompositePathSortOrder.Descending },
+]);
+
+_ = await container.ReplaceContainerAsync(properties);
+```
+
+When you create the container yourself, add the same composite index to `ContainerProperties.IndexingPolicy.CompositeIndexes`. Cosmos DB builds the index in the background, so wait until the index transformation has finished before you enable the option.
 
 ## NativeAOT and Trimming
 

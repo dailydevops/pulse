@@ -33,6 +33,7 @@ internal sealed class CosmosDbOutboxManagement : IOutboxManagement
     private readonly Container _container;
     private readonly TimeProvider _timeProvider;
     private readonly bool _enableTtl;
+    private readonly string _orderBy;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CosmosDbOutboxManagement"/> class.
@@ -58,13 +59,15 @@ internal sealed class CosmosDbOutboxManagement : IOutboxManagement
         _container = cosmosClient.GetContainer(opts.DatabaseName, opts.ContainerName);
         _timeProvider = timeProvider;
         _enableTtl = opts.EnableTimeToLive;
+        _orderBy = opts.UseStablePaging ? "ORDER BY c.updatedAt DESC, c.id DESC" : "ORDER BY c.updatedAt DESC";
     }
 
     /// <inheritdoc />
     /// <remarks>
-    /// Results are sorted by <c>updatedAt</c> only. A secondary <c>id</c> sort would require a composite index
-    /// that containers created for earlier versions do not have, so the relative order of messages sharing the
-    /// same <see cref="OutboxMessage.UpdatedAt"/> value is not guaranteed and may shift between pages.
+    /// Results are sorted by <c>updatedAt</c> only, unless <see cref="CosmosDbOutboxOptions.UseStablePaging"/> is
+    /// enabled, which adds <c>id</c> as tie-breaker and requires a matching composite index. Without it, the relative
+    /// order of messages sharing the same <see cref="OutboxMessage.UpdatedAt"/> value is not guaranteed and may shift
+    /// between pages.
     /// </remarks>
     public async Task<IReadOnlyList<OutboxMessage>> GetDeadLetterMessagesAsync(
         int pageSize = 50,
@@ -82,9 +85,7 @@ internal sealed class CosmosDbOutboxManagement : IOutboxManagement
         }
 
         var offset = page * pageSize;
-        var query = new QueryDefinition(
-            "SELECT * FROM c WHERE c.status = 4 ORDER BY c.updatedAt DESC OFFSET @offset LIMIT @limit"
-        )
+        var query = new QueryDefinition($"SELECT * FROM c WHERE c.status = 4 {_orderBy} OFFSET @offset LIMIT @limit")
             .WithParameter("@offset", offset)
             .WithParameter("@limit", pageSize);
 
@@ -266,9 +267,10 @@ internal sealed class CosmosDbOutboxManagement : IOutboxManagement
 
     /// <inheritdoc />
     /// <remarks>
-    /// Results are sorted by <c>updatedAt</c> only. A secondary <c>id</c> sort would require a composite index
-    /// that containers created for earlier versions do not have, so the relative order of messages sharing the
-    /// same <see cref="OutboxMessage.UpdatedAt"/> value is not guaranteed and may shift between pages.
+    /// Results are sorted by <c>updatedAt</c> only, unless <see cref="CosmosDbOutboxOptions.UseStablePaging"/> is
+    /// enabled, which adds <c>id</c> as tie-breaker and requires a matching composite index. Without it, the relative
+    /// order of messages sharing the same <see cref="OutboxMessage.UpdatedAt"/> value is not guaranteed and may shift
+    /// between pages.
     /// </remarks>
     public async Task<IReadOnlyList<OutboxMessage>> GetMessagesAsync(
         int pageSize = 50,
@@ -289,9 +291,9 @@ internal sealed class CosmosDbOutboxManagement : IOutboxManagement
         var query = (
             status is { } value
                 ? new QueryDefinition(
-                    "SELECT * FROM c WHERE c.status = @status ORDER BY c.updatedAt DESC OFFSET @offset LIMIT @limit"
+                    $"SELECT * FROM c WHERE c.status = @status {_orderBy} OFFSET @offset LIMIT @limit"
                 ).WithParameter("@status", (int)value)
-                : new QueryDefinition("SELECT * FROM c ORDER BY c.updatedAt DESC OFFSET @offset LIMIT @limit")
+                : new QueryDefinition($"SELECT * FROM c {_orderBy} OFFSET @offset LIMIT @limit")
         )
             .WithParameter("@offset", page * pageSize)
             .WithParameter("@limit", pageSize);
