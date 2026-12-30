@@ -327,6 +327,100 @@ services.AddPulse(config => config
 
 To make every event sequential instead, use `UseDefaultEventDispatcher<SequentialEventDispatcher>()`.
 
+### In-Process Queues
+
+A queue accepts items through `IQueueHandler<TItem>` and hands them to your `IQueueConsumer<TItem>`. Queues are separate from events: `PublishAsync` never enqueues, and `EnqueueAsync` never calls an event handler.
+
+There is one queue per item type (a second registration throws) and exactly one consumer works on it at a time. The queue runs as a hosted service, so the application needs a .NET host and logging.
+
+```csharp
+public sealed record Mail(string Recipient);
+
+public sealed class MailConsumer : IQueueConsumer<Mail>
+{
+    public Task ConsumeAsync(Mail item, CancellationToken cancellationToken = default) => Task.CompletedTask;
+}
+```
+
+Enqueue through the handler:
+
+```csharp
+await queue.EnqueueAsync(new Mail("someone@example.com"), cancellationToken: cancellationToken);
+```
+
+**FIFO** (default): items are processed in the order in which they were enqueued.
+
+```csharp
+services.AddPulse(config => config.AddQueue<Mail, MailConsumer>());
+```
+
+**LIFO**: the item enqueued last is processed first.
+
+```csharp
+services.AddPulse(config => config.AddQueue<Mail, MailConsumer>(o => o.UseLifo()));
+```
+
+**Delayed or scheduled**: set a delay or a due time per item. The order is always the order of enqueuing among the items that are eligible: a delayed item does not block later ones, and once due it takes the place of its enqueue time.
+
+```csharp
+await queue.EnqueueAsync(mail, new QueueEnqueueOptions { Delay = TimeSpan.FromMinutes(5) }, cancellationToken);
+await queue.EnqueueAsync(mail, new QueueEnqueueOptions { DueAt = tomorrow }, cancellationToken);
+```
+
+**Deduplication**: while an item with a key is pending, further items with that key are ignored (the first one wins). The key is free again once the consumer takes the item.
+
+```csharp
+config.AddQueue<Mail, MailConsumer>(o => o.DeduplicationKey = mail => mail.Recipient);
+```
+
+**Batching**: implement `IQueueBatchConsumer<TItem>`. Items are handed over when `BatchSize` is reached or the oldest eligible item has waited `BatchMaxWait`.
+
+```csharp
+public sealed class MailBatchConsumer : IQueueBatchConsumer<Mail>
+{
+    public Task ConsumeAsync(IReadOnlyList<Mail> items, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
+}
+
+config.AddBatchQueue<Mail, MailBatchConsumer>(o =>
+{
+    o.BatchSize = 50;
+    o.BatchMaxWait = TimeSpan.FromSeconds(2);
+});
+```
+
+The options can be combined. Rate limiting is not supported yet.
+
+#### Capacity, Failures and Shutdown
+
+| Option | Default | Behavior |
+| --- | --- | --- |
+| `Capacity` | unbounded | Maximum number of pending items, including delayed ones. |
+| `FullMode` | `Wait` | Full queue: wait, `Reject` with `QueueFullException`, or `DropOldest`. A consumer that waits on its own full queue deadlocks. |
+| `MaxRetryCount` / `RetryBaseDelay` | 3 / 1 s | Retries with exponential backoff. The queue waits meanwhile, which keeps the order. A batch is retried as a whole. |
+| `OnFailed` | none | Called per item after the last retry. Without it the item is logged and discarded. |
+| `ShutdownDrainTimeout` | 5 s | On shutdown new items are rejected, eligible ones are still processed up to this time, then processing is canceled. |
+
+Items live in memory only. **They are lost when the process exits.** Items that are not yet due at shutdown are discarded, and the number of discarded items is logged. Hosted services stop in reverse registration order, so a queue that is filled by another queue's consumer should be added first.
+
+#### Custom Order and Interceptors
+
+`FifoQueueProcessor<TItem>` and `LifoQueueProcessor<TItem>` derive from `QueueProcessor<TItem>`. Derive your own to change which eligible item is next, and select it with `o.UseProcessor<TProcessor>()`.
+
+```csharp
+public sealed class UrgentFirstProcessor : QueueProcessor<Mail>
+{
+    protected override QueuedItem<Mail> SelectNext(EligibleItemCollection<Mail> items) =>
+        items.FirstOrDefault(x => x.Item.Recipient.StartsWith("ops@", StringComparison.Ordinal)) ?? items.Oldest;
+}
+```
+
+`IQueueInterceptor<TItem>` wraps every attempt, separately from the mediator interceptors. It always receives a list, with one element for queues without batching. Register it in the service collection; the first registration is the outermost one. Under NativeAOT, register closed types for value-type items.
+
+```csharp
+services.AddScoped<IQueueInterceptor<Mail>, MailTracingInterceptor>();
+```
+
 ### Payload Serialization
 
 Pulse uses `IPayloadSerializer` (from `NetEvolve.Pulse.Extensibility`) for all internal serialization needs, including outbox message payloads, distributed cache entries, and audit trail data. A default implementation based on System.Text.Json is registered automatically when you call `AddPulse()`.

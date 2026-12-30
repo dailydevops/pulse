@@ -69,6 +69,7 @@ NetEvolve Pulse delivers a high-performance CQRS mediator with an interceptor-en
 - **Distributed query caching** via `ICacheableQuery<TResponse>` and `AddQueryCaching()` — transparent `IDistributedCache` integration with configurable `JsonSerializerOptions` and absolute/sliding expiration via `QueryCachingOptions`
 - **Stream queries** via `IStreamQueryHandler<TQuery, TResponse>` and `StreamQueryAsync`, exposed over HTTP with `MapStreamQuery`, over SignalR with `MapStreamQueryHub`, and over gRPC with `MapStreamQueryGrpc`
 - **Outbox pattern** with background processor for reliable event delivery via `AddOutbox()`
+- **In-process queues** via `IQueueHandler<TItem>` with FIFO, LIFO, delayed, deduplicating and batched processing (see [In-Process Queues](src/NetEvolve.Pulse/README.md#in-process-queues))
 - **Inspector endpoints** for operations: `MapOutboxInspector`, `MapAuditInspector`, and `MapCommandDeadLetterInspector` expose outbox messages, the audit trail, and command dead letters
 - **Audit trail, command dead letter store, and idempotency** to record handled messages, keep failed commands for replay, and enforce at-most-once command execution through persistence providers
 - **NativeAOT and trimming compatibility** for the core mediator pipeline, verified on every pull request (see [NativeAOT and Trimming](src/NetEvolve.Pulse/README.md#nativeaot-and-trimming))
