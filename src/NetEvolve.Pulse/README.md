@@ -419,16 +419,18 @@ services.AddPulse(config => config.AddQueue<Mail, MailConsumer>(o => o.UseRabbit
 
 The queue name defaults to the full type name of the item; set `QueueName` to override it. Items are serialized with `IPayloadSerializer`.
 
-| Discipline | In process | RabbitMQ ([NetEvolve.Pulse.RabbitMQ](https://www.nuget.org/packages/NetEvolve.Pulse.RabbitMQ/)) |
-| --- | --- | --- |
-| FIFO | yes | yes, best effort with several consumers |
-| Strict order (single active consumer) | always | opt-in with `StrictOrder` |
-| Delay and due time | yes | opt-in with `UseDelay`, RabbitMQ 4.4 or later |
-| LIFO and custom processors | yes | no |
-| Deduplication | yes | no |
-| Capacity | yes | no |
+| Discipline | In process | RabbitMQ ([NetEvolve.Pulse.RabbitMQ](https://www.nuget.org/packages/NetEvolve.Pulse.RabbitMQ/)) | Azure Service Bus ([NetEvolve.Pulse.AzureServiceBus](https://www.nuget.org/packages/NetEvolve.Pulse.AzureServiceBus/)) |
+| --- | --- | --- | --- |
+| FIFO | yes | yes, best effort with several consumers | yes, best effort with several consumers |
+| Strict order (single active consumer) | always | opt-in with `StrictOrder` | opt-in with `StrictOrder`, queue with sessions (not in the Basic tier) |
+| Delay and due time | yes | opt-in with `UseDelay`, RabbitMQ 4.4 or later | opt-in with `UseDelay`, scheduled messages |
+| LIFO and custom processors | yes | no | no |
+| Deduplication | yes | no | no |
+| Capacity | yes | no | no |
 
-Azure Service Bus and Azure Queue Storage are not supported yet. An unsupported option fails when the queue is registered; a broker version that is too old for `UseDelay` fails at startup. A delayed item without `UseDelay` throws `NotSupportedException`.
+Azure Queue Storage is not supported yet. An unsupported option fails when the queue is registered; a RabbitMQ version that is too old for `UseDelay` fails at startup. A delayed item without `UseDelay` throws `NotSupportedException`.
+
+Pulse declares RabbitMQ queues itself. Azure Service Bus queues are provisioned by your infrastructure, see [Queues on Azure Service Bus](https://github.com/dailydevops/pulse/blob/main/src/NetEvolve.Pulse.AzureServiceBus/README.md#queues) for the required settings.
 
 Broker queues differ from in-process queues in these points:
 

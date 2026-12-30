@@ -3,7 +3,7 @@
     <TargetFrameworks>$(_ProjectTargetFrameworks)</TargetFrameworks>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
-    <Description>Azure Service Bus transport for the Pulse CQRS mediator outbox. Delivers outbox messages directly to Azure Service Bus queues or topics using the Azure SDK, supporting single and batched sends with health checks for the target entity.</Description>
+    <Description>Azure Service Bus transport and queues for the Pulse CQRS mediator. Keeps the items of IQueueHandler queues in pre-provisioned Service Bus queues. Delivers outbox messages directly to Azure Service Bus queues or topics using the Azure SDK, supporting single and batched sends with health checks for the target entity.</Description>
     <PackageTags>$(PackageTags);azure;servicebus;</PackageTags>
     <RootNamespace>NetEvolve.Pulse</RootNamespace>
   </PropertyGroup>
@@ -18,6 +18,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\NetEvolve.Pulse.Extensibility\NetEvolve.Pulse.Extensibility.csproj" />
+    <ProjectReference Include="..\NetEvolve.Pulse\NetEvolve.Pulse.csproj" />
   </ItemGroup>
 </Project>

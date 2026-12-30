@@ -12,6 +12,7 @@ Native Azure Service Bus transport for Pulse outbox delivery with dynamic topic 
 - **Connection Flexibility**: Use a connection string or `DefaultAzureCredential` with a fully qualified namespace.
 - **Batching**: Toggle batch sending per outbox batch to reduce broker calls. Messages are automatically grouped by resolved topic name for efficient batching.
 - **Health Checks**: Reports transport availability by checking the Service Bus client's local closed/open state (does not verify network connectivity to Azure Service Bus).
+- **Queues**: Keeps the items of `IQueueHandler<TItem>` queues on Service Bus, see [Queues](#queues).
 - **Dependency Injection**: Single call `UseAzureServiceBusTransport` wires the Service Bus client and transport.
 - **Env/Emulator Friendly**: Works with Azure-hosted namespaces, dev tunnels, or local emulator connection strings.
 
@@ -94,6 +95,53 @@ services.AddPulse(config => config.UseAzureServiceBusTransport(options =>
     options.EnableBatching = false;
 }));
 ```
+
+## Queues
+
+`UseAzureServiceBus` keeps the items of a queue on Service Bus. Register a `ServiceBusClient`:
+
+```csharp
+services.AddSingleton(new ServiceBusClient("contoso.servicebus.windows.net", new DefaultAzureCredential()));
+
+// Producer
+services.AddPulse(config => config.AddQueue<Mail>(o => o.UseAzureServiceBus(b => b.QueueName = "mails")));
+
+// Consumer
+services.AddPulse(config => config.AddQueue<Mail, MailConsumer>(o => o.UseAzureServiceBus(b => b.QueueName = "mails")));
+```
+
+The queue name defaults to the full type name of the item. Service Bus does not allow every character of a type name, for example the `+` of a nested type, so set `QueueName` in that case.
+
+### Provisioning
+
+Pulse never creates, changes or reads the definition of a queue. Producers only need the `Azure Service Bus Data Sender` role, consumers the `Azure Service Bus Data Receiver` role. Create the queue with your infrastructure code before the application starts:
+
+| Queue setting | Value |
+| --- | --- |
+| Requires session | Enabled if, and only if, `StrictOrder` is set. It cannot be changed later and needs the Standard or Premium tier. |
+| Max delivery count | At least 10 (the default). See below. |
+| Lock duration | Any. Pulse renews the locks until an item is settled. A longer duration needs fewer renewals, a shorter one returns the items of a crashed consumer sooner. |
+| Dead-lettering on message expiration | Enable it, or set the time to live so that no item expires. Otherwise an expired item is deleted. |
+| Duplicate detection, partitioning | Not required. |
+
+Failed and unreadable items move to the dead-letter subqueue, which every Service Bus queue has.
+
+Every delivery counts against the max delivery count, including an item that a consumer returns on shutdown. An item that is in progress during that many shutdowns or crashes moves to the dead-letter subqueue without having failed.
+
+### What Is Verified When
+
+| Problem | Application with the Listen claim | Application with the Send claim only |
+| --- | --- | --- |
+| Queue does not exist | at startup | first `EnqueueAsync` |
+| Queue requires sessions, `StrictOrder` is not set | at startup | first `EnqueueAsync` |
+| `StrictOrder` is set, queue has no sessions | at startup | not detected, only the consumer reports it |
+
+### Behavior
+
+- With `StrictOrder`, all items share one session. One instance holds it and the others stand by.
+- Nothing is prefetched, so only the item that is being consumed is locked.
+- Delayed items are [scheduled messages](https://learn.microsoft.com/azure/service-bus-messaging/message-sequencing#scheduled-messages).
+- Delivery is at least once. A consumer must tolerate an item that it sees again.
 
 ## Health Checks
 

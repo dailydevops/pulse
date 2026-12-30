@@ -10,6 +10,11 @@ public interface IQueueBroker : IAsyncDisposable
     /// <summary>
     /// Verifies that the broker supports the options of the queue and declares the queue and its dead-letter queue.
     /// </summary>
+    /// <remarks>
+    /// A broker whose queues are provisioned outside of Pulse, because declaring them would require management
+    /// permissions, declares nothing and verifies only what it can with the permissions to send and receive. What it
+    /// cannot verify fails on first use.
+    /// </remarks>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A task representing the operation.</returns>
     /// <exception cref="NotSupportedException">The broker does not support an option of the queue.</exception>
