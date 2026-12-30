@@ -678,19 +678,20 @@ public sealed class SagaProcessorTests
         cancellationToken.ThrowIfCancellationRequested();
 
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var detached = Task.CompletedTask;
+        var published = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ServiceProvider? root = null;
         await using var provider = Build(s =>
         {
             _ = s.AddSingleton<ISagaRepository<CountingState>, CopyingRepository>();
-            _ = Handle<CountingSaga, Trigger>(s, (saga, _, token) =>
+            _ = Handle<CountingSaga, Trigger>(s, (saga, message, token) =>
             {
                 // Started inside the handler, so it inherits the execution context of the saga.
-                detached = Task.Run(
+                _ = Task.Run(
                     async () =>
                     {
                         await gate.Task.ConfigureAwait(false);
                         await PublishAsync(root!, NewStep(), token).ConfigureAwait(false);
+                        published.SetResult();
                     },
                     token
                 );
@@ -704,7 +705,7 @@ public sealed class SagaProcessorTests
             .GetRequiredService<ISagaRepository<CountingState>>()
             .SaveAsync(SagaId, new CountingState { Count = 50 }, cancellationToken);
         gate.SetResult();
-        await detached;
+        await published.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
 
         _ = await Assert.That((await LoadAsync(provider, cancellationToken))!.Count).IsEqualTo(51);
     }
