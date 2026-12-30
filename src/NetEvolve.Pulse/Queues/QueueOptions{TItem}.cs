@@ -13,6 +13,11 @@ public class QueueOptions<TItem>
     internal Func<IServiceProvider, QueueProcessor<TItem>> ProcessorFactory { get; private set; } =
         static _ => new FifoQueueProcessor<TItem>();
 
+    private bool _fifo = true;
+
+    // The default configuration needs neither an ordered store nor a lock per item, see ChannelQueue.
+    internal virtual bool IsPlainFifo => _fifo && Capacity is null && DeduplicationKey is null;
+
     /// <summary>
     /// Gets or sets the maximum number of pending items, including delayed ones, or <see langword="null"/> (default)
     /// for an unbounded queue.
@@ -58,6 +63,7 @@ public class QueueOptions<TItem>
     public QueueOptions<TItem> UseFifo()
     {
         ProcessorFactory = static _ => new FifoQueueProcessor<TItem>();
+        _fifo = true;
         return this;
     }
 
@@ -66,6 +72,7 @@ public class QueueOptions<TItem>
     public QueueOptions<TItem> UseLifo()
     {
         ProcessorFactory = static _ => new LifoQueueProcessor<TItem>();
+        _fifo = false;
         return this;
     }
 
@@ -81,6 +88,7 @@ public class QueueOptions<TItem>
         where TProcessor : QueueProcessor<TItem>
     {
         ProcessorFactory = static provider => ActivatorUtilities.GetServiceOrCreateInstance<TProcessor>(provider);
+        _fifo = false;
         return this;
     }
 

@@ -22,21 +22,14 @@ public abstract class QueueProcessor<TItem>
         {
             try
             {
-                var (batch, wake, changed, completed) = queue.TryTake(this);
+                var batch = await queue.NextAsync(this, cancellationToken).ConfigureAwait(false);
 
-                if (completed)
+                if (batch is null)
                 {
                     return;
                 }
 
-                if (batch is null)
-                {
-                    await queue.WaitAsync(changed, wake, cancellationToken).ConfigureAwait(false);
-                }
-                else
-                {
-                    await queue.ProcessAsync(batch, cancellationToken).ConfigureAwait(false);
-                }
+                await queue.ProcessAsync(batch, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

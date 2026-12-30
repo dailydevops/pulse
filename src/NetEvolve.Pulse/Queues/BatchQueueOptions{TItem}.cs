@@ -14,6 +14,8 @@ public sealed class BatchQueueOptions<TItem> : QueueOptions<TItem>
     /// </summary>
     public TimeSpan BatchMaxWait { get; set; } = TimeSpan.FromSeconds(1);
 
+    internal override bool IsPlainFifo => false;
+
     internal override void Validate()
     {
         base.Validate();

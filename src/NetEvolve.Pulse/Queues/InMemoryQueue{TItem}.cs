@@ -7,8 +7,9 @@ using NetEvolve.Pulse.Extensibility.Queues;
 
 /// <summary>
 /// Items of one queue, and the hosted service that runs its <see cref="QueueProcessor{TItem}"/>.
+/// <see cref="ChannelQueue{TItem}"/> replaces the pending items store for plain FIFO queues.
 /// </summary>
-internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedService, IDisposable
+internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedService, IDisposable
 {
     private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromHours(1);
 
@@ -21,19 +22,19 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
     private readonly Func<IServiceProvider, IReadOnlyList<TItem>, CancellationToken, Task> _consume;
     private readonly IServiceProvider _services;
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly TimeProvider _timeProvider;
+    protected readonly TimeProvider _timeProvider;
     private readonly ILogger _logger;
 
 #if NET9_0_OR_GREATER
-    private readonly Lock _lock = new();
+    protected readonly Lock _lock = new();
 #else
-    private readonly object _lock = new();
+    protected readonly object _lock = new();
 #endif
 
-    private readonly SortedSet<QueuedItem<TItem>> _ready = new(
+    protected readonly SortedSet<QueuedItem<TItem>> _ready = new(
         Comparer<QueuedItem<TItem>>.Create(static (x, y) => x.Sequence.CompareTo(y.Sequence))
     );
-    private readonly SortedSet<QueuedItem<TItem>> _delayed = new(
+    protected readonly SortedSet<QueuedItem<TItem>> _delayed = new(
         Comparer<QueuedItem<TItem>>.Create(
             static (x, y) => x.DueAt == y.DueAt ? x.Sequence.CompareTo(y.Sequence) : x.DueAt.CompareTo(y.DueAt)
         )
@@ -42,9 +43,9 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
     private readonly CancellationTokenSource _abort = new();
 
     private TaskCompletionSource _changed = NewSignal();
-    private long _sequence;
-    private int _inFlight;
-    private bool _stopping;
+    protected long _sequence;
+    protected int _inFlight;
+    protected bool _stopping;
     private bool _disposed;
     private Task? _worker;
 
@@ -66,7 +67,7 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
     }
 
     /// <inheritdoc />
-    public async Task EnqueueAsync(
+    public virtual async Task EnqueueAsync(
         TItem item,
         QueueEnqueueOptions? options = null,
         CancellationToken cancellationToken = default
@@ -74,18 +75,9 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
     {
         ArgumentNullException.ThrowIfNull(item);
         cancellationToken.ThrowIfCancellationRequested();
-
-        if (options is { Delay: not null, DueAt: not null })
-        {
-            throw new ArgumentException("Set either a delay or a due time, not both.", nameof(options));
-        }
+        Validate(options);
 
         var delay = options?.Delay;
-        if (delay is { } value)
-        {
-            ArgumentOutOfRangeException.ThrowIfLessThan(value, TimeSpan.Zero, nameof(options));
-        }
-
         var key = _options.DeduplicationKey?.Invoke(item);
 
         while (true)
@@ -94,10 +86,7 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
 
             lock (_lock)
             {
-                if (_stopping)
-                {
-                    throw new InvalidOperationException($"The queue of '{typeof(TItem)}' is shutting down.");
-                }
+                ThrowIfStopping();
 
                 if (key is not null && _keys.Contains(key))
                 {
@@ -185,7 +174,7 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
     }
 
     // Rejects new items, releases waiting producers and discards the items that are not yet due.
-    private int CloseIntake()
+    protected virtual int CloseIntake()
     {
         lock (_lock)
         {
@@ -203,15 +192,23 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
     {
         lock (_lock)
         {
-            discarded += _ready.Count + _inFlight;
-            _ready.Clear();
-            _keys.Clear();
+            discarded += ClearPending() + _inFlight;
         }
 
         if (discarded > 0)
         {
             LogDiscarded(_logger, discarded, typeof(TItem));
         }
+    }
+
+    // Called while the queue is locked.
+    protected virtual int ClearPending()
+    {
+        var pending = _ready.Count;
+        _ready.Clear();
+        _keys.Clear();
+
+        return pending;
     }
 
     public void Dispose()
@@ -226,7 +223,28 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
         _abort.Dispose();
     }
 
-    internal (List<TItem>? Batch, DateTimeOffset? Wake, TaskCompletionSource Changed, bool Completed) TryTake(
+    // Waits for the next batch; null means that the queue has been stopped and nothing is left.
+    internal virtual async ValueTask<IReadOnlyList<TItem>?> NextAsync(
+        QueueProcessor<TItem> processor,
+        CancellationToken cancellationToken
+    )
+    {
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var (batch, wake, changed, completed) = TryTake(processor);
+
+            if (completed || batch is not null)
+            {
+                return batch;
+            }
+
+            await WaitAsync(changed, wake, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private (List<TItem>? Batch, DateTimeOffset? Wake, TaskCompletionSource Changed, bool Completed) TryTake(
         QueueProcessor<TItem> processor
     )
     {
@@ -287,7 +305,7 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
         }
     }
 
-    internal async Task WaitAsync(
+    private async Task WaitAsync(
         TaskCompletionSource changed,
         DateTimeOffset? wake,
         CancellationToken cancellationToken
@@ -444,7 +462,7 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
         }
     }
 
-    private void Promote(DateTimeOffset now)
+    protected void Promote(DateTimeOffset now)
     {
         while (_delayed.Count > 0 && _delayed.Min!.DueAt <= now)
         {
@@ -461,8 +479,32 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
         changed.SetResult();
     }
 
+    protected static void Validate(QueueEnqueueOptions? options)
+    {
+        if (options is { Delay: not null, DueAt: not null })
+        {
+            throw new ArgumentException("Set either a delay or a due time, not both.", nameof(options));
+        }
+
+        if (options?.Delay is { } delay)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.Zero, nameof(options));
+        }
+    }
+
+    protected void ThrowIfStopping()
+    {
+        if (_stopping)
+        {
+            throw Stopping();
+        }
+    }
+
+    protected static InvalidOperationException Stopping() => new($"The queue of '{typeof(TItem)}' is shutting down.");
+
     // Limits a duration to what a single timer accepts.
-    private static TimeSpan Cap(TimeSpan duration) => TimeSpan.FromTicks(Math.Clamp(duration.Ticks, 0, MaxTimer.Ticks));
+    protected static TimeSpan Cap(TimeSpan duration) =>
+        TimeSpan.FromTicks(Math.Clamp(duration.Ticks, 0, MaxTimer.Ticks));
 
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 

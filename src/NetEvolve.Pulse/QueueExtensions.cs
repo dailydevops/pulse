@@ -90,7 +90,11 @@ public static class QueueExtensions
         }
 
         services.TryAddSingleton(TimeProvider.System);
-        _ = services.AddSingleton(provider => new InMemoryQueue<TItem>(provider, options, consume));
+        _ = services.AddSingleton(provider =>
+            options.IsPlainFifo
+                ? new ChannelQueue<TItem>(provider, options, consume)
+                : new InMemoryQueue<TItem>(provider, options, consume)
+        );
         _ = services.AddSingleton<IQueueHandler<TItem>>(x => x.GetRequiredService<InMemoryQueue<TItem>>());
         _ = services.AddSingleton<IHostedService>(x => x.GetRequiredService<InMemoryQueue<TItem>>());
     }
