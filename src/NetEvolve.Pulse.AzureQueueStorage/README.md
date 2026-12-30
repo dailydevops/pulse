@@ -80,11 +80,7 @@ services.AddPulse(config => config.UseAzureQueueStorageTransport(
 
 ## Configuration via appsettings.json
 
-Register `AzureQueueStorageTransportOptionsConfiguration` to bind from the `Pulse:Transports:AzureQueueStorage` section:
-
-```csharp
-services.AddSingleton<IConfigureOptions<AzureQueueStorageTransportOptions>, AzureQueueStorageTransportOptionsConfiguration>();
-```
+`UseAzureQueueStorageTransport` binds the `Pulse:Transports:AzureQueueStorage` section from `IConfiguration` automatically. No additional registration is required. If no `IConfiguration` is registered, binding is skipped.
 
 ```json
 {
@@ -98,6 +94,12 @@ services.AddSingleton<IConfigureOptions<AzureQueueStorageTransportOptions>, Azur
   }
 }
 ```
+
+Values are applied in this order, and later values win:
+
+1. The `Pulse:Transports:AzureQueueStorage` configuration section.
+2. The explicit `connectionString` or `queueServiceUri` argument.
+3. The `configureOptions` action.
 
 ## Wire Format
 

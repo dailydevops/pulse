@@ -4,10 +4,13 @@
 [![NuGet Downloads](https://img.shields.io/nuget/dt/NetEvolve.Pulse.Redis.svg)](https://www.nuget.org/packages/NetEvolve.Pulse.Redis/)
 [![License](https://img.shields.io/github/license/dailydevops/pulse.svg)](https://github.com/dailydevops/pulse/blob/main/LICENSE)
 
-Redis idempotency provider for Pulse using `StackExchange.Redis`. Implements `IIdempotencyKeyRepository` with atomic single round-trip operations for high-throughput, distributed idempotency enforcement: `SET NX` when no `TimeToLive` is set, and a server-side Lua script that also refreshes expired keys when a `TimeToLive` is set.
+Redis integrations for Pulse using `StackExchange.Redis`: an idempotency store and a Redis Streams outbox transport.
+
+The idempotency store implements `IIdempotencyKeyRepository` with atomic single round-trip operations for high-throughput, distributed idempotency enforcement: `SET NX` when no `TimeToLive` is set, and a server-side Lua script that also refreshes expired keys when a `TimeToLive` is set.
 
 ## Features
 
+- Redis Streams outbox transport (`UseRedisStreamsTransport`) that publishes outbox messages with `XADD` and creates the consumer group on demand
 - Without a `TimeToLive`: atomic `SET key value NX` in a single round-trip
 - With a `TimeToLive`: one atomic Lua script (`EVAL`) that reserves an absent key, or refreshes an expired key and resets its `PX` expiry
 - Keys namespaced as `{Schema}:{TableName}:{idempotencyKey}` (default `pulse:IdempotencyKey:{idempotencyKey}`)
@@ -82,3 +85,60 @@ The script compares stored timestamps as UTC round-trip text. The provider alway
 Invalid options cause an `OptionsValidationException` at startup or on first resolution of the options.
 
 Idempotency keys can be up to 450 characters long and are compared case-sensitively. See [Idempotency Keys](https://github.com/dailydevops/pulse/blob/main/src/NetEvolve.Pulse/README.md#idempotency-keys) in the `NetEvolve.Pulse` README.
+
+## Redis Streams Transport
+
+`UseRedisStreamsTransport` configures the outbox to publish messages to a Redis stream. The transport only publishes (`XADD`); it does not read from the stream. When `CreateStreamIfNotExists` is enabled, it creates the consumer group lazily on the first send.
+
+`IConnectionMultiplexer` must be registered by the caller. The transport replaces any previously registered `IMessageTransport`.
+
+```csharp
+// Register IConnectionMultiplexer first
+services.AddSingleton<IConnectionMultiplexer>(_ =>
+    ConnectionMultiplexer.Connect("localhost:6379"));
+
+// Default options
+services.AddPulse(config => config
+    .UseRedisStreamsTransport()
+);
+
+// Or with custom options
+services.AddPulse(config => config
+    .UseRedisStreamsTransport(opts =>
+    {
+        opts.StreamKey = "my-app:outbox";
+        opts.ConsumerGroupName = "my-app-processor";
+    })
+);
+```
+
+### Streams Options
+
+| Property | Default | Description |
+|---|---|---|
+| `StreamKey` | `"pulse:outbox"` | Key of the Redis stream that outbox messages are added to. Must not be `null`, empty, or whitespace. |
+| `ConsumerGroupName` | `"pulse-processor"` | Name of the consumer group created on the stream. Must not be `null`, empty, or whitespace. |
+| `ConsumerName` | `Environment.MachineName` | Name of the consumer within the consumer group. Currently unused: the transport only publishes. Reserved for consumer-side reading. |
+| `Database` | `-1` | Redis database index. `-1` selects the multiplexer's default database. |
+| `CreateStreamIfNotExists` | `true` | Creates the consumer group (and the stream, if absent) when it does not exist. |
+
+Invalid options cause an `OptionsValidationException` at startup.
+
+### Streams Configuration via appsettings.json
+
+The options are also bound automatically from the `Pulse:Transports:RedisStreams` section. Values set in code through the `configure` action override values from configuration.
+
+```json
+{
+  "Pulse": {
+    "Transports": {
+      "RedisStreams": {
+        "StreamKey": "my-app:outbox",
+        "ConsumerGroupName": "my-app-processor",
+        "Database": 1,
+        "CreateStreamIfNotExists": true
+      }
+    }
+  }
+}
+```

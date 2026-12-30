@@ -543,3 +543,4 @@ This project is licensed under the MIT License - see the [LICENSE](https://githu
 
 > [!NOTE]
 > **Made with ❤️ by the NetEvolve Team**
+> Visit us at [https://daily-devops.net](https://daily-devops.net) for more information about our services and solutions.

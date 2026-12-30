@@ -271,3 +271,4 @@ This project is licensed under the MIT License. See the [LICENSE](LICENSE) file 
 
 > [!NOTE]
 > **Made with ❤️ by the NetEvolve Team**
+> Visit us at [https://daily-devops.net](https://daily-devops.net) for more information about our services and solutions.

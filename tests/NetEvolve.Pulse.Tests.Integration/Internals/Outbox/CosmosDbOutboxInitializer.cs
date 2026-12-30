@@ -18,7 +18,11 @@ public sealed class CosmosDbOutboxInitializer : IServiceInitializer
 
         var fixture = (CosmosDbDatabaseServiceFixture)serviceFixture;
 
-        _ = mediatorBuilder.AddCosmosDbOutbox(opts => opts.DatabaseName = fixture.DatabaseName);
+        _ = mediatorBuilder.AddCosmosDbOutbox(opts =>
+        {
+            opts.DatabaseName = fixture.DatabaseName;
+            opts.UseStablePaging = true;
+        });
 
         // Propagate OutboxOptions.TableName -> CosmosDbOutboxOptions.ContainerName so that each
         // test method uses an isolated container (matching the per-test table-name isolation
@@ -45,11 +49,15 @@ public sealed class CosmosDbOutboxInitializer : IServiceInitializer
             .CreateDatabaseIfNotExistsAsync(options.DatabaseName, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
 
+        var properties = new ContainerProperties(options.ContainerName, options.PartitionKeyPath);
+        // Composite index required by CosmosDbOutboxOptions.UseStablePaging.
+        properties.IndexingPolicy.CompositeIndexes.Add([
+            new CompositePath { Path = "/updatedAt", Order = CompositePathSortOrder.Descending },
+            new CompositePath { Path = "/id", Order = CompositePathSortOrder.Descending },
+        ]);
+
         _ = await databaseResponse
-            .Database.CreateContainerIfNotExistsAsync(
-                new ContainerProperties(options.ContainerName, options.PartitionKeyPath),
-                cancellationToken: cancellationToken
-            )
+            .Database.CreateContainerIfNotExistsAsync(properties, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
     }
 
