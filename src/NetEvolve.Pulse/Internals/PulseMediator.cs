@@ -17,6 +17,8 @@ using NetEvolve.Pulse.Outbox;
 /// </summary>
 internal sealed partial class PulseMediator : IMediator
 {
+    private static readonly SequentialEventDispatcher _postHandlerDispatcher = new();
+
     /// <summary>
     /// Logger for capturing errors and diagnostic information.
     /// </summary>
@@ -94,6 +96,9 @@ internal sealed partial class PulseMediator : IMediator
         // Resolve handlers from the caller's provider so scoped services (e.g. DbContext)
         // are shared with the publishing code and ambient transactions remain effective.
         var handlers = _serviceProvider.GetServices<IEventHandler<TEvent>>().ToArray();
+
+        // Post handlers without work for this event type count as not registered
+        handlers = Array.FindAll(handlers, static h => h is not IPostEventHandler<TEvent> { IsApplicable: false });
 
         // If there are no handlers, simply return
         if (handlers.Length == 0)
@@ -200,19 +205,41 @@ internal sealed partial class PulseMediator : IMediator
         // must never run concurrently with other handlers. It runs first and sequentially; only the
         // remaining handlers go through the dispatcher.
         var outboxHandlers = Array.FindAll(handlers, static h => h is OutboxEventHandler<TEvent>);
+
+        // Post handlers bypass the dispatcher and run once all other handlers have succeeded.
+        var postHandlers = Array.FindAll(handlers, static h => h is IPostEventHandler<TEvent>);
+        var dispatchedHandlers =
+            postHandlers.Length == 0
+                ? handlers
+                : Array.FindAll(handlers, static h => h is not IPostEventHandler<TEvent>);
         var otherHandlers =
             outboxHandlers.Length == 0
-                ? handlers
-                : Array.FindAll(handlers, static h => h is not OutboxEventHandler<TEvent>);
+                ? dispatchedHandlers
+                : Array.FindAll(dispatchedHandlers, static h => h is not OutboxEventHandler<TEvent>);
 
         // Create the dispatch action that uses the resolved dispatcher
-        Task DispatchAsync(TEvent message, CancellationToken token) =>
+        Task DispatchRegularAsync(TEvent message, CancellationToken token) =>
             outboxHandlers.Length == 0
-                ? dispatcher.DispatchAsync(message, handlers, InvokeHandlerAsync, token)
+                ? dispatcher.DispatchAsync(message, dispatchedHandlers, InvokeHandlerAsync, token)
                 : DispatchOutboxFirstAsync(message, outboxHandlers, otherHandlers, dispatcher, token);
 
+        async Task DispatchWithPostHandlersAsync(TEvent message, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+
+            if (dispatchedHandlers.Length > 0)
+            {
+                await DispatchRegularAsync(message, token).ConfigureAwait(false);
+            }
+
+            await _postHandlerDispatcher
+                .DispatchAsync(message, postHandlers, InvokeHandlerAsync, token)
+                .ConfigureAwait(false);
+        }
+
         // Build the interceptor chain from innermost (dispatcher) to outermost (first interceptor)
-        var next = DispatchAsync;
+        Func<TEvent, CancellationToken, Task> next =
+            postHandlers.Length == 0 ? DispatchRegularAsync : DispatchWithPostHandlersAsync;
 
         // Retrieve all registered event interceptors, keeping registration order
         var interceptors = serviceProvider.GetServices<IEventInterceptor<TEvent>>().ToArray();

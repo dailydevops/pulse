@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>$(_ProjectTargetFrameworks)</TargetFrameworks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Saga / process manager support for the Pulse CQRS mediator. Coordinates multi-step business processes by correlating published events with durable saga state: typed saga state, saga handlers that react to events and dispatch follow-up commands, pluggable saga repositories with an in-memory default, and completion policies that clean up finished sagas. Sagas run after all regular event handlers as part of the PublishAsync pipeline.</Description>
+    <PackageTags>$(PackageTags);saga;process-manager;workflow;</PackageTags>
+    <RootNamespace>NetEvolve.Pulse</RootNamespace>
+    <!-- ISagaState and ISagaStartedBy are marker interfaces by design. -->
+    <NoWarn>$(NoWarn);CA1040</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NetEvolve.Pulse.Extensibility\NetEvolve.Pulse.Extensibility.csproj" />
+  </ItemGroup>
+</Project>

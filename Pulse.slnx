@@ -50,6 +50,7 @@
     <Project Path="src/NetEvolve.Pulse.CosmosDb/NetEvolve.Pulse.CosmosDb.csproj" />
     <Project Path="src/NetEvolve.Pulse.Kafka/NetEvolve.Pulse.Kafka.csproj" />
     <Project Path="src/NetEvolve.Pulse.Redis/NetEvolve.Pulse.Redis.csproj" />
+    <Project Path="src/NetEvolve.Pulse.Sagas/NetEvolve.Pulse.Sagas.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/NetEvolve.Pulse.Tests.Integration/NetEvolve.Pulse.Tests.Integration.csproj">
