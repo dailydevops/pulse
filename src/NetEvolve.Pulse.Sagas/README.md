@@ -88,7 +88,7 @@ services.AddPulse(c => c.AddSagas(s =>
 
 ## Repositories
 
-`InMemorySagaRepository<TState>` is the default. It is not durable and stores object references, so changes made by a failed handler to existing state remain visible. Register your own `ISagaRepository<TState>` for durable storage.
+`InMemorySagaRepository<TState>` is the default. It is not durable and stores object references, so changes made by a failed handler to existing state remain visible. For durable storage use [NetEvolve.Pulse.Sagas.EntityFramework](../NetEvolve.Pulse.Sagas.EntityFramework/README.md) or register your own `ISagaRepository<TState>`.
 
 ## Limitations
 

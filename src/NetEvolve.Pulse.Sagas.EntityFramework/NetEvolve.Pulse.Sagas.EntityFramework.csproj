@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>$(_ProjectTargetFrameworks)</TargetFrameworks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Entity Framework Core saga state repository for NetEvolve.Pulse.Sagas. Persists saga state as JSON in the caller's own DbContext, using any EF Core database provider. Ships an IEntityTypeConfiguration for the saga state table; users generate and apply their own migrations.</Description>
+    <PackageTags>$(PackageTags);saga;process-manager;entity-framework;ef-core;</PackageTags>
+    <RootNamespace>NetEvolve.Pulse</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NetEvolve.Pulse\NetEvolve.Pulse.csproj" />
+    <ProjectReference Include="..\NetEvolve.Pulse.Sagas\NetEvolve.Pulse.Sagas.csproj" />
+  </ItemGroup>
+</Project>
