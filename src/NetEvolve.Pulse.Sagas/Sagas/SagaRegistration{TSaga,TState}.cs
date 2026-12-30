@@ -35,47 +35,57 @@ internal sealed class SagaRegistration<TSaga, TState> : SagaRegistration
         }
 
         var current = _inFlight.Value;
-        while (current is not null && (current.Completed || current.SagaId != sagaId))
+        while (current is not null && (current.Finished || current.Removed || current.SagaId != sagaId))
         {
             current = current.Parent;
         }
 
-        // Nested publish: work on the outer state. The outermost level persists it, once.
-        if (current is not null)
+        var repository = serviceProvider.GetRequiredService<ISagaRepository<TState>>();
+
+        // A nested publish works on the state object of the outer level instead of loading its own copy.
+        var isOutermost = current is null;
+        if (current is null)
         {
-            await InvokeAsync(serviceProvider, sagaId, current.State, message, cancellationToken).ConfigureAwait(false);
-            return;
+            var state = await repository.LoadAsync(sagaId, cancellationToken).ConfigureAwait(false);
+            if (state is null)
+            {
+                if (!typeof(ISagaStartedBy<TEvent>).IsAssignableFrom(typeof(TSaga)))
+                {
+                    return;
+                }
+
+                state = new TState();
+            }
+
+            current = new InFlight(sagaId, state, _inFlight.Value);
+            _inFlight.Value = current;
         }
 
-        var repository = serviceProvider.GetRequiredService<ISagaRepository<TState>>();
-        var state = await repository.LoadAsync(sagaId, cancellationToken).ConfigureAwait(false);
-        if (state is null)
+        try
         {
-            if (!typeof(ISagaStartedBy<TEvent>).IsAssignableFrom(typeof(TSaga)))
+            await InvokeAsync(serviceProvider, sagaId, current.State, message, cancellationToken).ConfigureAwait(false);
+
+            // A nested level completed the saga meanwhile: saving now would bring it back.
+            if (current.Removed)
             {
                 return;
             }
 
-            state = new TState();
-        }
+            await repository.SaveAsync(sagaId, current.State, cancellationToken).ConfigureAwait(false);
 
-        var inFlight = new InFlight(sagaId, state, _inFlight.Value);
-        _inFlight.Value = inFlight;
-
-        try
-        {
-            await InvokeAsync(serviceProvider, sagaId, state, message, cancellationToken).ConfigureAwait(false);
-            await repository.SaveAsync(sagaId, state, cancellationToken).ConfigureAwait(false);
-
-            if (serviceProvider.GetService<ISagaCompletionPolicy<TState>>()?.IsComplete(state) == true)
+            if (serviceProvider.GetService<ISagaCompletionPolicy<TState>>()?.IsComplete(current.State) == true)
             {
                 await repository.DeleteAsync(sagaId, cancellationToken).ConfigureAwait(false);
+                current.Removed = true;
             }
         }
         finally
         {
             // Work started by a handler but not awaited must not attach to a finished saga.
-            inFlight.Completed = true;
+            if (isOutermost)
+            {
+                current.Finished = true;
+            }
         }
     }
 
@@ -116,6 +126,8 @@ internal sealed class SagaRegistration<TSaga, TState> : SagaRegistration
 
         public InFlight? Parent { get; } = parent;
 
-        public bool Completed { get; set; }
+        public bool Finished { get; set; }
+
+        public bool Removed { get; set; }
     }
 }

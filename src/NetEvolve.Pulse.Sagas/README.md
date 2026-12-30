@@ -80,7 +80,9 @@ services.AddPulse(c => c.AddSagas(s =>
 - **Order**: sagas run after all regular event handlers, inside the event interceptor pipeline. If a regular handler fails, sagas are skipped.
 - **Persistence**: state is saved after all handlers of a saga succeed, then the completion policy is evaluated and completed state is deleted. A late or duplicate starting event therefore starts a new instance.
 - **Failures**: a failing saga is not saved; other sagas handling the same event still run.
-- **Nested publishes**: an event published by a saga handler for the same instance works on the same state object. The outermost level saves it and evaluates completion once, after the whole chain has succeeded.
+- **Nested publishes**: an event published by a saga handler for the same instance works on the same state object. Every level saves the state and evaluates completion as soon as its own handlers have succeeded.
+- **Partial progress**: a level whose handlers throw does not save, but whatever inner levels already saved remains. Because the state object is shared, an inner save also contains the changes the outer levels made before publishing, even if an outer level fails later. If an outer handler catches the exception of an inner level and succeeds, its save also contains the changes of the failed level.
+- **Completion inside a nested publish**: the outer levels do not save afterwards, so the removed saga does not come back. Their later changes are discarded.
 - **State types**: each saga needs its own `ISagaState` type.
 
 ## Repositories
