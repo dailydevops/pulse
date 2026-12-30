@@ -20,10 +20,12 @@ public sealed class QueueTests
     [Test]
     public async Task Fifo_ProcessesItemsInArrivalOrder(CancellationToken cancellationToken)
     {
-        await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>());
-        await host.EnqueueAsync(1, 2, 3);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        await host.StartAsync();
+        await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>());
+        await host.EnqueueAsync([1, 2, 3], cancellationToken);
+
+        await host.StartAsync(cancellationToken);
         await host.Recorder.WaitForAsync(3, cancellationToken);
 
         _ = await Assert.That(host.Recorder.Ids).IsEqualTo("1,2,3");
@@ -32,10 +34,12 @@ public sealed class QueueTests
     [Test]
     public async Task Lifo_ProcessesNewestItemsFirst(CancellationToken cancellationToken)
     {
-        await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>(o => o.UseLifo()));
-        await host.EnqueueAsync(1, 2, 3);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        await host.StartAsync();
+        await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>(o => o.UseLifo()));
+        await host.EnqueueAsync([1, 2, 3], cancellationToken);
+
+        await host.StartAsync(cancellationToken);
         await host.Recorder.WaitForAsync(3, cancellationToken);
 
         _ = await Assert.That(host.Recorder.Ids).IsEqualTo("3,2,1");
@@ -44,10 +48,12 @@ public sealed class QueueTests
     [Test]
     public async Task Delayed_ItemsBecomeEligibleAtDueTime(CancellationToken cancellationToken)
     {
-        await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>());
-        await host.StartAsync();
+        cancellationToken.ThrowIfCancellationRequested();
 
-        await host.EnqueueDelayedAsync(1, TimeSpan.FromSeconds(10));
+        await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>());
+        await host.StartAsync(cancellationToken);
+
+        await host.EnqueueDelayedAsync(1, TimeSpan.FromSeconds(10), cancellationToken);
         await host.Queue.EnqueueAsync(
             new Job(2),
             new QueueEnqueueOptions { DueAt = host.Time.GetUtcNow().AddSeconds(5) },
@@ -60,14 +66,14 @@ public sealed class QueueTests
         );
 
         await host.Recorder.WaitForAsync(1, cancellationToken);
-        await host.AdvanceAsync(TimeSpan.FromSeconds(4));
+        await host.AdvanceAsync(TimeSpan.FromSeconds(4), cancellationToken);
         _ = await Assert.That(host.Recorder.Ids).IsEqualTo("3");
 
-        await host.AdvanceAsync(TimeSpan.FromSeconds(1));
+        await host.AdvanceAsync(TimeSpan.FromSeconds(1), cancellationToken);
         await host.Recorder.WaitForAsync(2, cancellationToken);
         _ = await Assert.That(host.Recorder.Ids).IsEqualTo("3,2");
 
-        await host.AdvanceAsync(TimeSpan.FromSeconds(5));
+        await host.AdvanceAsync(TimeSpan.FromSeconds(5), cancellationToken);
         await host.Recorder.WaitForAsync(3, cancellationToken);
         _ = await Assert.That(host.Recorder.Ids).IsEqualTo("3,2,1");
     }
@@ -75,24 +81,28 @@ public sealed class QueueTests
     [Test]
     public async Task Delayed_DueItem_KeepsItsEnqueuePosition(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>());
-        await host.EnqueueDelayedAsync(1, TimeSpan.FromSeconds(10));
-        await host.EnqueueAsync(2);
+        await host.EnqueueDelayedAsync(1, TimeSpan.FromSeconds(10), cancellationToken);
+        await host.EnqueueAsync([2], cancellationToken);
         host.Time.Advance(TimeSpan.FromSeconds(10));
 
-        await host.StartAsync();
+        await host.StartAsync(cancellationToken);
         await host.Recorder.WaitForAsync(2, cancellationToken);
 
         _ = await Assert.That(host.Recorder.Ids).IsEqualTo("1,2");
     }
 
     [Test]
-    public async Task Delayed_WithInvalidOptions_Throws()
+    public async Task Delayed_WithInvalidOptions_Throws(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>());
 
         _ = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            host.EnqueueDelayedAsync(1, TimeSpan.FromSeconds(-1))
+            host.EnqueueDelayedAsync(1, TimeSpan.FromSeconds(-1), cancellationToken)
         );
         _ = await Assert.ThrowsAsync<ArgumentException>(() =>
             host.Queue.EnqueueAsync(
@@ -105,14 +115,16 @@ public sealed class QueueTests
     [Test]
     public async Task Deduplication_CollapsesPendingItemsWithSameKey(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         await using var host = TestHost.Create(c =>
             c.AddQueue<Job, Consumer>(o => o.DeduplicationKey = j => $"{j.Id % 2}")
         );
-        await host.EnqueueAsync(1, 2, 3, 4);
+        await host.EnqueueAsync([1, 2, 3, 4], cancellationToken);
 
-        await host.StartAsync();
+        await host.StartAsync(cancellationToken);
         await host.Recorder.WaitForAsync(2, cancellationToken);
-        await host.EnqueueAsync(5);
+        await host.EnqueueAsync([5], cancellationToken);
         await host.Recorder.WaitForAsync(3, cancellationToken);
 
         _ = await Assert.That(host.Recorder.Ids).IsEqualTo("1,2,5");
@@ -121,13 +133,15 @@ public sealed class QueueTests
     [Test]
     public async Task CustomProcessor_SelectsTheNextItem_AndSurvivesItsOwnFailure(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         await using var host = TestHost.Create(c =>
             c.AddQueue<Job, Consumer>(o => o.UseProcessor<HighestIdProcessor>())
         );
-        await host.EnqueueAsync(2, 3, 1);
+        await host.EnqueueAsync([2, 3, 1], cancellationToken);
 
-        await host.StartAsync();
-        await host.AdvanceAsync(TimeSpan.FromSeconds(1));
+        await host.StartAsync(cancellationToken);
+        await host.AdvanceAsync(TimeSpan.FromSeconds(1), cancellationToken);
         await host.Recorder.WaitForAsync(3, cancellationToken);
 
         _ = await Assert.That(host.Recorder.Ids).IsEqualTo("3,2,1");
@@ -136,6 +150,8 @@ public sealed class QueueTests
     [Test]
     public async Task Interceptors_WrapEveryAttemptInRegistrationOrder(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         await using var host = TestHost.Create(c =>
         {
             _ = c.AddBatchQueue<Job, BatchConsumer>(o =>
@@ -148,9 +164,9 @@ public sealed class QueueTests
                 .Services.AddSingleton<IQueueInterceptor<Job>>(p => new Interceptor(p, "outer", false))
                 .AddSingleton<IQueueInterceptor<Job>>(p => new Interceptor(p, "inner", true));
         });
-        await host.EnqueueAsync(1, 2);
+        await host.EnqueueAsync([1, 2], cancellationToken);
 
-        await host.StartAsync();
+        await host.StartAsync(cancellationToken);
         await host.Recorder.WaitForAsync(5, cancellationToken);
 
         _ = await Assert.That(host.Recorder.Ids).IsEqualTo("outer:2,inner:2,outer:2,inner:2,1+2");
@@ -159,6 +175,8 @@ public sealed class QueueTests
     [Test]
     public async Task Batch_HandsOverFullBatchesImmediatelyAndRestAfterMaxWait(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         await using var host = TestHost.Create(c =>
             c.AddBatchQueue<Job, BatchConsumer>(o =>
             {
@@ -166,21 +184,23 @@ public sealed class QueueTests
                 o.BatchMaxWait = TimeSpan.FromSeconds(5);
             })
         );
-        await host.EnqueueAsync(1, 2, 3);
-        await host.StartAsync();
+        await host.EnqueueAsync([1, 2, 3], cancellationToken);
+        await host.StartAsync(cancellationToken);
 
         await host.Recorder.WaitForAsync(1, cancellationToken);
-        await host.AdvanceAsync(TimeSpan.FromSeconds(4));
+        await host.AdvanceAsync(TimeSpan.FromSeconds(4), cancellationToken);
         _ = await Assert.That(host.Recorder.Ids).IsEqualTo("1+2");
 
-        await host.AdvanceAsync(TimeSpan.FromSeconds(1));
+        await host.AdvanceAsync(TimeSpan.FromSeconds(1), cancellationToken);
         await host.Recorder.WaitForAsync(2, cancellationToken);
         _ = await Assert.That(host.Recorder.Ids).IsEqualTo("1+2,3");
     }
 
     [Test]
-    public async Task Full_WithReject_Throws()
+    public async Task Full_WithReject_Throws(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         await using var host = TestHost.Create(c =>
             c.AddQueue<Job, Consumer>(o =>
             {
@@ -188,14 +208,18 @@ public sealed class QueueTests
                 o.FullMode = QueueFullMode.Reject;
             })
         );
-        await host.EnqueueAsync(1);
+        await host.EnqueueAsync([1], cancellationToken);
 
-        _ = await Assert.ThrowsAsync<QueueFullException>(() => host.Queue.EnqueueAsync(new Job(2)));
+        _ = await Assert.ThrowsAsync<QueueFullException>(() =>
+            host.Queue.EnqueueAsync(new Job(2), cancellationToken: cancellationToken)
+        );
     }
 
     [Test]
     public async Task Full_WithDropOldest_DiscardsOldestItem(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         await using var host = TestHost.Create(c =>
             c.AddQueue<Job, Consumer>(o =>
             {
@@ -204,11 +228,11 @@ public sealed class QueueTests
                 o.DeduplicationKey = j => $"{j.Id}";
             })
         );
-        await host.EnqueueAsync(1, 2, 3);
+        await host.EnqueueAsync([1, 2, 3], cancellationToken);
 
-        await host.StartAsync();
+        await host.StartAsync(cancellationToken);
         await host.Recorder.WaitForAsync(2, cancellationToken);
-        await host.EnqueueAsync(1);
+        await host.EnqueueAsync([1], cancellationToken);
         await host.Recorder.WaitForAsync(3, cancellationToken);
 
         _ = await Assert.That(host.Recorder.Ids).IsEqualTo("2,3,1");
@@ -217,33 +241,39 @@ public sealed class QueueTests
     [Test]
     public async Task Full_WithWait_BlocksProducerUntilThereIsRoom(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>(o => o.Capacity = 1));
-        await host.EnqueueAsync(1);
+        await host.EnqueueAsync([1], cancellationToken);
 
         var blocked = host.Queue.EnqueueAsync(new Job(2), cancellationToken: cancellationToken);
         _ = await Assert.That(blocked.IsCompleted).IsFalse();
 
-        await host.StartAsync();
+        await host.StartAsync(cancellationToken);
         await blocked;
         await host.Recorder.WaitForAsync(2, cancellationToken);
     }
 
     [Test]
-    public async Task Full_WithWait_CanBeCanceled()
+    public async Task Full_WithWait_CanBeCanceled(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>(o => o.Capacity = 1));
-        await host.EnqueueAsync(1);
+        await host.EnqueueAsync([1], cancellationToken);
         using var cts = new CancellationTokenSource();
 
         var blocked = host.Queue.EnqueueAsync(new Job(2), cancellationToken: cts.Token);
         await cts.CancelAsync();
 
-        _ = await Assert.ThrowsAsync<OperationCanceledException>(() => blocked);
+        _ = await Assert.That(blocked).Throws<OperationCanceledException>();
     }
 
     [Test]
-    public async Task Enqueue_WithCanceledToken_DoesNotAcceptItem()
+    public async Task Enqueue_WithCanceledToken_DoesNotAcceptItem(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>());
 
         _ = await Assert.ThrowsAsync<OperationCanceledException>(() =>
@@ -254,6 +284,8 @@ public sealed class QueueTests
     [Test]
     public async Task Failure_IsRetriedWithBackoffThenReported(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         var failed = new TaskCompletionSource<(int, string)>();
         await using var host = TestHost.Create(c =>
             c.AddQueue<Job, Consumer>(o =>
@@ -267,15 +299,15 @@ public sealed class QueueTests
             })
         );
         host.Recorder.Fail = job => job.Id == 1;
-        await host.EnqueueAsync(1, 2);
-        await host.StartAsync();
+        await host.EnqueueAsync([1, 2], cancellationToken);
+        await host.StartAsync(cancellationToken);
 
         await host.Recorder.WaitForAsync(1, cancellationToken);
-        await host.AdvanceAsync(TimeSpan.FromSeconds(1));
+        await host.AdvanceAsync(TimeSpan.FromSeconds(1), cancellationToken);
         await host.Recorder.WaitForAsync(2, cancellationToken);
-        await host.AdvanceAsync(TimeSpan.FromSeconds(1));
+        await host.AdvanceAsync(TimeSpan.FromSeconds(1), cancellationToken);
         _ = await Assert.That(host.Recorder.Ids).IsEqualTo("1,1");
-        await host.AdvanceAsync(TimeSpan.FromSeconds(1));
+        await host.AdvanceAsync(TimeSpan.FromSeconds(1), cancellationToken);
         await host.Recorder.WaitForAsync(4, cancellationToken);
 
         _ = await Assert.That(host.Recorder.Ids).IsEqualTo("1,1,1,2");
@@ -285,6 +317,8 @@ public sealed class QueueTests
     [Test]
     public async Task Failure_InFailureCallback_DoesNotStopTheWorker(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         await using var host = TestHost.Create(c =>
             c.AddQueue<Job, Consumer>(o =>
             {
@@ -293,39 +327,45 @@ public sealed class QueueTests
             })
         );
         host.Recorder.Fail = job => job.Id == 1;
-        await host.EnqueueAsync(1, 2);
-        await host.StartAsync();
+        await host.EnqueueAsync([1, 2], cancellationToken);
+        await host.StartAsync(cancellationToken);
 
         await host.Recorder.WaitForAsync(2, cancellationToken);
     }
 
     [Test]
-    public async Task Shutdown_DrainsEligibleItemCollectionIncludingPartialBatches()
+    public async Task Shutdown_DrainsEligibleItemCollectionIncludingPartialBatches(CancellationToken cancellationToken)
     {
-        await using var host = TestHost.Create(c => c.AddBatchQueue<Job, BatchConsumer>());
-        await host.EnqueueDelayedAsync(9, TimeSpan.FromHours(1));
-        await host.StartAsync();
-        await host.EnqueueAsync(1, 2);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        await host.StopAsync();
+        await using var host = TestHost.Create(c => c.AddBatchQueue<Job, BatchConsumer>());
+        await host.EnqueueDelayedAsync(9, TimeSpan.FromHours(1), cancellationToken);
+        await host.StartAsync(cancellationToken);
+        await host.EnqueueAsync([1, 2], cancellationToken);
+
+        await host.StopAsync(cancellationToken);
 
         _ = await Assert.That(host.Recorder.Ids).IsEqualTo("1+2");
-        _ = await Assert.ThrowsAsync<InvalidOperationException>(() => host.Queue.EnqueueAsync(new Job(3)));
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            host.Queue.EnqueueAsync(new Job(3), cancellationToken: cancellationToken)
+        );
     }
 
     [Test]
     public async Task Shutdown_AfterDrainTimeout_CancelsProcessing(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>());
         host.Recorder.Block = true;
-        await host.EnqueueAsync(1, 2);
-        await host.StartAsync();
+        await host.EnqueueAsync([1, 2], cancellationToken);
+        await host.StartAsync(cancellationToken);
         await host.Recorder.WaitForAsync(1, cancellationToken);
 
-        var stop = host.StopAsync();
-        await host.AdvanceAsync(TimeSpan.FromSeconds(4));
+        var stop = host.StopAsync(cancellationToken);
+        await host.AdvanceAsync(TimeSpan.FromSeconds(4), cancellationToken);
         _ = await Assert.That(stop.IsCompleted).IsFalse();
-        await host.AdvanceAsync(TimeSpan.FromSeconds(1));
+        await host.AdvanceAsync(TimeSpan.FromSeconds(1), cancellationToken);
         await stop.WaitAsync(cancellationToken);
 
         _ = await Assert.That(host.Recorder.Ids).IsEqualTo("1");
@@ -336,31 +376,54 @@ public sealed class QueueTests
         CancellationToken cancellationToken
     )
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         await using var host = TestHost.Create(c =>
             c.AddQueue<Job, Consumer>(o => o.ShutdownDrainTimeout = TimeSpan.Zero)
         );
         host.Recorder.Block = true;
-        await host.EnqueueDelayedAsync(9, TimeSpan.FromHours(1));
-        await host.EnqueueAsync(1, 2);
-        await host.StartAsync();
+        await host.EnqueueDelayedAsync(9, TimeSpan.FromHours(1), cancellationToken);
+        await host.EnqueueAsync([1, 2], cancellationToken);
+        await host.StartAsync(cancellationToken);
         await host.Recorder.WaitForAsync(1, cancellationToken);
 
-        await host.StopAsync();
+        await host.StopAsync(cancellationToken);
 
         _ = await Assert.That(host.Recorder.Ids).IsEqualTo("1");
         _ = await Assert.That(host.Log.Messages).Contains($"Discarded 3 item(s) of the queue of {typeof(Job)}.");
     }
 
     [Test]
-    public async Task Shutdown_ReleasesWaitingProducer()
+    public async Task Shutdown_WhenTheHostIsOutOfTime_DiscardsWithoutWaiting(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>());
+        host.Recorder.Block = true;
+        await host.EnqueueAsync([1, 2], cancellationToken);
+        await host.StartAsync(cancellationToken);
+        await host.Recorder.WaitForAsync(1, cancellationToken);
+
+        await host.StopAsync(new CancellationToken(true));
+
+        _ = await Assert.That(host.Log.Messages).Contains($"Discarded 2 item(s) of the queue of {typeof(Job)}.");
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            host.Queue.EnqueueAsync(new Job(3), cancellationToken: cancellationToken)
+        );
+    }
+
+    [Test]
+    public async Task Shutdown_ReleasesWaitingProducer(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
         await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>(o => o.Capacity = 1));
-        await host.EnqueueAsync(1);
-        var blocked = host.Queue.EnqueueAsync(new Job(2));
+        await host.EnqueueAsync([1], cancellationToken);
+        var blocked = host.Queue.EnqueueAsync(new Job(2), cancellationToken: cancellationToken);
 
-        await host.StopAsync();
+        await host.StopAsync(cancellationToken);
 
-        _ = await Assert.ThrowsAsync<InvalidOperationException>(() => blocked);
+        _ = await Assert.That(blocked).Throws<InvalidOperationException>();
     }
 
     [Test]
@@ -368,11 +431,13 @@ public sealed class QueueTests
         CancellationToken cancellationToken
     )
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>());
         host.Recorder.Block = true;
-        await host.EnqueueAsync(1, 2);
+        await host.EnqueueAsync([1, 2], cancellationToken);
 
-        await host.StartAsync();
+        await host.StartAsync(cancellationToken);
         await host.Recorder.WaitForAsync(1, cancellationToken);
         await Task.Delay(100, cancellationToken);
 
@@ -382,12 +447,14 @@ public sealed class QueueTests
     [Test]
     public async Task Separation_PublishDoesNotEnqueueAndEnqueueDoesNotPublish(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         await using var host = TestHost.Create(c =>
         {
             _ = c.AddQueue<Shared, SharedConsumer>();
             _ = c.Services.AddScoped<IEventHandler<Shared>, SharedEventHandler>();
         });
-        await host.StartAsync();
+        await host.StartAsync(cancellationToken);
         await using var scope = host.Services.CreateAsyncScope();
         var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
 
@@ -396,7 +463,7 @@ public sealed class QueueTests
             .Services.GetRequiredService<IQueueHandler<Shared>>()
             .EnqueueAsync(new Shared { Id = "enqueued" }, cancellationToken: cancellationToken);
         await host.Recorder.WaitForAsync(2, cancellationToken);
-        await host.StopAsync();
+        await host.StopAsync(cancellationToken);
 
         _ = await Assert
             .That(string.Join(',', host.Recorder.Entries.Order(StringComparer.Ordinal)))
@@ -416,8 +483,10 @@ public sealed class QueueTests
     [Arguments(3)]
     [Arguments(4)]
     [Arguments(5)]
-    public async Task AddQueue_WithInvalidOptions_Throws(int variant)
+    public async Task AddQueue_WithInvalidOptions_Throws(int variant, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         Action<BatchQueueOptions<Job>> invalid = variant switch
         {
             0 => o => o.Capacity = 0,
@@ -469,6 +538,8 @@ public sealed class QueueTests
 
         public async Task WaitForAsync(int total, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             for (; _seen < total; _seen++)
             {
                 if (!await _signal.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken))
@@ -483,6 +554,8 @@ public sealed class QueueTests
     {
         public async Task ConsumeAsync(Job item, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             recorder.Add($"{item.Id}");
 
             if (recorder.Block)
@@ -501,6 +574,8 @@ public sealed class QueueTests
     {
         public Task ConsumeAsync(IReadOnlyList<Job> items, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             recorder.Add(string.Join('+', items.Select(x => x.Id)));
             return Task.CompletedTask;
         }
@@ -510,6 +585,8 @@ public sealed class QueueTests
     {
         public Task ConsumeAsync(Shared item, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             recorder.Add($"queue:{item.Id}");
             return Task.CompletedTask;
         }
@@ -519,6 +596,8 @@ public sealed class QueueTests
     {
         public Task HandleAsync(Shared message, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             recorder.Add($"event:{message.Id}");
             return Task.CompletedTask;
         }
@@ -550,6 +629,8 @@ public sealed class QueueTests
             CancellationToken cancellationToken = default
         )
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             services.GetRequiredService<Recorder>().Add($"{name}:{items.Count}");
 
             if (_fail)
@@ -598,8 +679,8 @@ public sealed class QueueTests
 
         public CapturingLog Log => _provider.GetRequiredService<CapturingLog>();
 
-        public Task EnqueueDelayedAsync(int id, TimeSpan delay) =>
-            Queue.EnqueueAsync(new Job(id), new QueueEnqueueOptions { Delay = delay });
+        public Task EnqueueDelayedAsync(int id, TimeSpan delay, CancellationToken cancellationToken) =>
+            Queue.EnqueueAsync(new Job(id), new QueueEnqueueOptions { Delay = delay }, cancellationToken);
 
         public IQueueHandler<Job> Queue => _provider.GetRequiredService<IQueueHandler<Job>>();
 
@@ -616,36 +697,44 @@ public sealed class QueueTests
             return new TestHost(services.BuildServiceProvider(validateScopes: true));
         }
 
-        public async Task EnqueueAsync(params int[] ids)
+        public async Task EnqueueAsync(int[] ids, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             foreach (var id in ids)
             {
-                await Queue.EnqueueAsync(new Job(id));
+                await Queue.EnqueueAsync(new Job(id), cancellationToken: cancellationToken);
             }
         }
 
-        public async Task StartAsync()
+        public async Task StartAsync(CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             foreach (var service in _provider.GetServices<IHostedService>())
             {
-                await service.StartAsync(CancellationToken.None);
+                await service.StartAsync(cancellationToken);
             }
         }
 
-        public async Task StopAsync()
+        public async Task StopAsync(CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             foreach (var service in _provider.GetServices<IHostedService>())
             {
-                await service.StopAsync(CancellationToken.None);
+                await service.StopAsync(cancellationToken);
             }
         }
 
         // The workers need real time to arm their fake timers before and to react after the clock moves.
-        public async Task AdvanceAsync(TimeSpan by)
+        public async Task AdvanceAsync(TimeSpan by, CancellationToken cancellationToken)
         {
-            await Task.Delay(100);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            await Task.Delay(100, cancellationToken);
             Time.Advance(by);
-            await Task.Delay(100);
+            await Task.Delay(100, cancellationToken);
         }
 
         public ValueTask DisposeAsync() => _provider.DisposeAsync();

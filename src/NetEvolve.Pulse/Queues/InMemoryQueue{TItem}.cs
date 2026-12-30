@@ -142,24 +142,21 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
     }
 
     /// <inheritdoc />
-    public async Task StopAsync(CancellationToken cancellationToken)
+    public Task StopAsync(CancellationToken cancellationToken)
     {
-        // The host is out of time: no draining, but the bookkeeping below still has to run.
         if (cancellationToken.IsCancellationRequested)
         {
-            await _abort.CancelAsync().ConfigureAwait(false);
+            return AbortAsync();
         }
 
-        int discarded;
+        return DrainAsync(cancellationToken);
+    }
 
-        lock (_lock)
-        {
-            _stopping = true;
-            Promote(_timeProvider.GetUtcNow());
-            discarded = _delayed.Count;
-            _delayed.Clear();
-            Signal();
-        }
+    private async Task DrainAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var discarded = CloseIntake();
 
         if (_worker is { } worker)
         {
@@ -179,6 +176,34 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
             _ = await Task.WhenAny(worker, Task.Delay(Timeout.Infinite, cancellationToken)).ConfigureAwait(false);
         }
 
+        DiscardRemaining(discarded);
+    }
+
+    // The host is out of time: cancel the running work, discard everything and do not wait.
+    private async Task AbortAsync()
+    {
+        var notYetDue = CloseIntake();
+        await _abort.CancelAsync().ConfigureAwait(false);
+        DiscardRemaining(notYetDue);
+    }
+
+    // Rejects new items, releases waiting producers and discards the items that are not yet due.
+    private int CloseIntake()
+    {
+        lock (_lock)
+        {
+            _stopping = true;
+            Promote(_timeProvider.GetUtcNow());
+            var notYetDue = _delayed.Count;
+            _delayed.Clear();
+            Signal();
+
+            return notYetDue;
+        }
+    }
+
+    private void DiscardRemaining(int discarded)
+    {
         lock (_lock)
         {
             discarded += _ready.Count + _inFlight;
