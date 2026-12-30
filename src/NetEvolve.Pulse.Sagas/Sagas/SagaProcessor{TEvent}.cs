@@ -37,14 +37,13 @@ internal sealed class SagaProcessor<TEvent>(
             }
         }
 
-        if (exceptions.Count == 1)
-        {
-            ExceptionDispatchInfo.Throw(exceptions[0]);
-        }
-
         if (exceptions.Count > 1)
         {
             throw new AggregateException("One or more sagas failed.", exceptions);
         }
+
+        // A single failure is rethrown unwrapped, with its original stack trace.
+        var single = exceptions.Count == 1 ? ExceptionDispatchInfo.Capture(exceptions[0]) : null;
+        single?.Throw();
     }
 }

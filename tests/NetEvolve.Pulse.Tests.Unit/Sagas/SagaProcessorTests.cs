@@ -2,12 +2,15 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using NetEvolve.Extensions.TUnit;
 using NetEvolve.Pulse.Dispatchers;
 using NetEvolve.Pulse.Extensibility;
+using NetEvolve.Pulse.Extensibility.Outbox;
+using NetEvolve.Pulse.Internals;
 using NetEvolve.Pulse.Sagas;
 using TUnit.Core;
 
@@ -321,6 +324,556 @@ public sealed class SagaProcessorTests
         _ = await Assert.That(await repository.LoadAsync(SagaId, cancellationToken)).IsNull();
     }
 
+    [Test]
+    public async Task RegisterSaga_SameSagaTwice_InvokesItOnce(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var provider = Build(sagas: s => s.RegisterSaga<CountingSaga, CountingState>());
+
+        await PublishAsync(provider, NewStep(), cancellationToken);
+
+        _ = await Assert.That((await LoadAsync(provider, cancellationToken))!.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task AddSagas_CalledTwice_InvokesSagaOnce(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var provider = Build(s => s.AddPulse(c => c.AddSagas(_ => { })));
+
+        await PublishAsync(provider, NewStep(), cancellationToken);
+
+        _ = await Assert.That((await LoadAsync(provider, cancellationToken))!.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task AddSagas_NullArguments_Throws(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        IMediatorBuilder? missing = null;
+        var builder = new MediatorBuilder(new ServiceCollection());
+
+        _ = await Assert.That(() => missing!.AddSagas(_ => { })).Throws<ArgumentNullException>();
+        _ = await Assert.That(() => builder.AddSagas(null!)).Throws<ArgumentNullException>();
+    }
+
+    [Test]
+    public async Task PublishAsync_SagaNotHandlingTheEvent_IsSkipped(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var provider = Build(
+            s => Handle<CountingSaga, Trigger>(s, (saga, _, _) => Add(saga, 5)),
+            s => s.RegisterSaga<SecondSaga, SecondState>()
+        );
+
+        await PublishAsync(provider, new Trigger { SagaId = SagaId }, cancellationToken);
+
+        _ = await Assert.That((await LoadAsync(provider, cancellationToken))!.Count).IsEqualTo(5);
+        var second = await provider
+            .GetRequiredService<ISagaRepository<SecondState>>()
+            .LoadAsync(SagaId, cancellationToken);
+        _ = await Assert.That(second).IsNull();
+    }
+
+    [Test]
+    public async Task PublishAsync_SeveralSagasFail_ReportsEveryFailure(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var provider = Build(
+            s =>
+            {
+                _ = Handle<CountingSaga, Step>(s, (_, _, _) => Fail("first"));
+                _ = Handle<SecondSaga, Step>(s, (_, _, _) => Fail("second"));
+            },
+            s => s.RegisterSaga<SecondSaga, SecondState>()
+        );
+
+        var exception = await Assert.ThrowsAsync<AggregateException>(() =>
+            PublishAsync(provider, NewStep(), cancellationToken)
+        );
+
+        _ = await Assert
+            .That(exception!.Flatten().InnerExceptions.Select(x => x.Message))
+            .IsEquivalentTo(["first", "second"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task PublishAsync_SagaEventWithoutHandler_IsNotAffected(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var provider = Build(s => s.AddSingleton<IEventInterceptor<Follow>, AroundInterceptor<Follow>>());
+
+        // No handler exists for Follow, so neither interceptors run nor is the empty SagaId rejected.
+        await PublishAsync(provider, new Follow(), cancellationToken);
+
+        _ = await Assert.That(provider.GetRequiredService<Journal>().Entries).IsEmpty();
+    }
+
+    [Test]
+    public async Task PublishAsync_EventInterceptor_WrapsSagas(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var provider = Build(s => s.AddSingleton<IEventInterceptor<Step>, AroundInterceptor<Step>>());
+
+        await PublishAsync(provider, NewStep(), cancellationToken);
+
+        _ = await Assert
+            .That(provider.GetRequiredService<Journal>().Entries)
+            .IsEquivalentTo(["before", "saga", "after"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task PublishAsync_EventInterceptorNotCallingNext_SkipsSagas(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var provider = Build(s => s.AddSingleton<IEventInterceptor<Step>, SwallowingInterceptor>());
+
+        await PublishAsync(provider, NewStep(), cancellationToken);
+
+        _ = await Assert.That(await LoadAsync(provider, cancellationToken)).IsNull();
+    }
+
+    [Test]
+    public async Task PublishAsync_CancelledInSagaHandler_PropagatesCancellationAndStops(
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        await using var provider = Build(s => Handle<CountingSaga, Step>(s, async (_, _, token) =>
+                {
+                    await source.CancelAsync().ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                }), s => s.RegisterSaga<SecondSaga, SecondState>());
+
+        _ = await Assert.ThrowsAsync<OperationCanceledException>(() => PublishAsync(provider, NewStep(), source.Token));
+
+        _ = await Assert.That(await LoadAsync(provider, cancellationToken)).IsNull();
+        var second = await provider
+            .GetRequiredService<ISagaRepository<SecondState>>()
+            .LoadAsync(SagaId, cancellationToken);
+        _ = await Assert.That(second).IsNull();
+    }
+
+    [Test]
+    public async Task PublishAsync_CancelledByRegularHandler_DoesNotRunSaga(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        await using var provider = Build(s => s.AddSingleton<IEventHandler<Step>>(new CancellingHandler(source)));
+
+        _ = await Assert.ThrowsAsync<OperationCanceledException>(() => PublishAsync(provider, NewStep(), source.Token));
+
+        _ = await Assert.That(provider.GetRequiredService<Journal>().Entries).IsEmpty();
+    }
+
+    [Test]
+    public async Task PublishAsync_LoadFails_DoesNotInvokeHandlers(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var repository = new CopyingRepository { FailOn = "load" };
+        await using var provider = Build(s => s.AddSingleton<ISagaRepository<CountingState>>(repository));
+
+        var exception = await Assert.ThrowsAsync<AggregateException>(() =>
+            PublishAsync(provider, NewStep(), cancellationToken)
+        );
+
+        _ = await Assert.That(exception!.InnerException!.Message).IsEqualTo("load failed");
+        _ = await Assert.That(provider.GetRequiredService<Journal>().Entries).IsEmpty();
+    }
+
+    [Test]
+    public async Task PublishAsync_SaveFails_PropagatesAndDoesNotEvaluateCompletion(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var repository = new CopyingRepository { FailOn = "save" };
+        var policy = new RecordingPolicy();
+        await using var provider = Build(s =>
+        {
+            _ = s.AddSingleton<ISagaRepository<CountingState>>(repository);
+            _ = s.AddSingleton<ISagaCompletionPolicy<CountingState>>(policy);
+        });
+
+        var exception = await Assert.ThrowsAsync<AggregateException>(() =>
+            PublishAsync(provider, NewStep(), cancellationToken)
+        );
+
+        _ = await Assert.That(exception!.InnerException!.Message).IsEqualTo("save failed");
+        _ = await Assert.That(policy.Evaluated).IsEmpty();
+    }
+
+    [Test]
+    public async Task PublishAsync_DeleteFails_PropagatesAndKeepsSavedState(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var repository = new CopyingRepository { FailOn = "delete" };
+        await using var provider = Build(s =>
+        {
+            _ = s.AddSingleton<ISagaRepository<CountingState>>(repository);
+            _ = s.AddSingleton<ISagaCompletionPolicy<CountingState>>(new RecordingPolicy { Result = true });
+        });
+
+        var exception = await Assert.ThrowsAsync<AggregateException>(() =>
+            PublishAsync(provider, NewStep(), cancellationToken)
+        );
+
+        _ = await Assert.That(exception!.InnerException!.Message).IsEqualTo("delete failed");
+        _ = await Assert.That((await LoadAsync(provider, cancellationToken))!.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task PublishAsync_CompletionPolicy_SeesStateAfterAllHandlers(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var policy = new RecordingPolicy();
+        await using var provider = Build(s =>
+        {
+            _ = Handle<CountingSaga, Step>(s, (saga, _, _) => Add(saga, 10));
+            _ = s.AddSingleton<ISagaCompletionPolicy<CountingState>>(policy);
+        });
+
+        await PublishAsync(provider, NewStep(), cancellationToken);
+
+        _ = await Assert.That(policy.Evaluated).IsEquivalentTo([11]);
+        _ = await Assert.That(await LoadAsync(provider, cancellationToken)).IsNotNull();
+    }
+
+    [Test]
+    public async Task PublishAsync_CompletionPolicyThrows_PropagatesAndKeepsSavedState(
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var provider = Build(s =>
+            s.AddSingleton<ISagaCompletionPolicy<CountingState>>(new RecordingPolicy { Throws = true })
+        );
+
+        var exception = await Assert.ThrowsAsync<AggregateException>(() =>
+            PublishAsync(provider, NewStep(), cancellationToken)
+        );
+
+        _ = await Assert.That(exception!.InnerException!.Message).IsEqualTo("policy failed");
+        _ = await Assert.That((await LoadAsync(provider, cancellationToken))!.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task PublishAsync_OuterHandlerCatchesNestedFailure_SavesPartialChangesOfBothLevels(
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var provider = Build(s =>
+        {
+            _ = s.AddSingleton<ISagaRepository<CountingState>, CopyingRepository>();
+            _ = Handle<CountingSaga, Step>(s, async (saga, _, _) =>
+            {
+                await Add(saga, 10).ConfigureAwait(false);
+                await Fail("nested").ConfigureAwait(false);
+            });
+            _ = HandleScoped<CountingSaga, Trigger>(s, sp =>
+                async (saga, _, token) =>
+                {
+                    await Add(saga, 100).ConfigureAwait(false);
+                    try
+                    {
+                        await sp.GetRequiredService<IMediator>().PublishAsync(NewStep(), token).ConfigureAwait(false);
+                    }
+                    catch (AggregateException)
+                    {
+                        // Deliberately handled by the outer level.
+                    }
+                }
+            );
+        });
+
+        await PublishAsync(provider, new Trigger { SagaId = SagaId }, cancellationToken);
+
+        // 100 outer, 1 by the saga and 10 by the handler which failed afterwards on the nested level.
+        _ = await Assert.That((await LoadAsync(provider, cancellationToken))!.Count).IsEqualTo(111);
+    }
+
+    [Test]
+    public async Task PublishAsync_NestedChainOverAnotherSaga_FindsTheOuterStateAgain(
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var otherId = new Guid("0d4c6a0e-1f7b-4f0a-9a3e-6c2b5d8e7f11");
+        await using var provider = Build(s =>
+        {
+            _ = s.AddSingleton<ISagaRepository<CountingState>, CopyingRepository>();
+            _ = Handle<CountingSaga, Follow>(s, (saga, _, _) => Add(saga, 100));
+            _ = HandleScoped<CountingSaga, Trigger>(s, sp =>
+                async (saga, _, token) =>
+                {
+                    await Add(saga, 1).ConfigureAwait(false);
+                    await sp.GetRequiredService<IMediator>()
+                        .PublishAsync(new Step { SagaId = otherId }, token)
+                        .ConfigureAwait(false);
+                }
+            );
+            _ = HandleScoped<CountingSaga, Step>(s, sp =>
+                (_, _, token) => sp.GetRequiredService<IMediator>().PublishAsync(new Follow { SagaId = SagaId }, token)
+            );
+        });
+
+        await PublishAsync(provider, new Trigger { SagaId = SagaId }, cancellationToken);
+
+        var repository = provider.GetRequiredService<ISagaRepository<CountingState>>();
+        _ = await Assert.That((await LoadAsync(provider, cancellationToken))!.Count).IsEqualTo(101);
+        _ = await Assert.That((await repository.LoadAsync(otherId, cancellationToken))!.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task PublishAsync_NonStartingEventAfterNestedCompletion_IsIgnored(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var provider = Build(s =>
+        {
+            _ = s.AddSingleton<ISagaRepository<CountingState>, CopyingRepository>();
+            _ = s.AddSingleton<ISagaCompletionPolicy<CountingState>, AfterTwo>();
+            _ = Handle<CountingSaga, Follow>(s, (saga, _, _) => Add(saga, 100));
+            _ = HandleScoped<CountingSaga, Trigger>(s, sp =>
+                async (saga, _, token) =>
+                {
+                    await Add(saga, 1).ConfigureAwait(false);
+                    var mediator = sp.GetRequiredService<IMediator>();
+                    await mediator.PublishAsync(NewStep(), token).ConfigureAwait(false);
+                    await mediator.PublishAsync(new Follow { SagaId = SagaId }, token).ConfigureAwait(false);
+                }
+            );
+        });
+
+        await PublishAsync(provider, new Trigger { SagaId = SagaId }, cancellationToken);
+
+        var repository = (CopyingRepository)provider.GetRequiredService<ISagaRepository<CountingState>>();
+        _ = await Assert
+            .That(repository.Operations)
+            .IsEquivalentTo(["save 2", "delete"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task PublishAsync_PublishStartedButNotAwaited_LoadsFreshStateAfterTheSagaFinished(
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var detached = Task.CompletedTask;
+        ServiceProvider? root = null;
+        await using var provider = Build(s =>
+        {
+            _ = s.AddSingleton<ISagaRepository<CountingState>, CopyingRepository>();
+            _ = Handle<CountingSaga, Trigger>(s, (saga, _, token) =>
+            {
+                // Started inside the handler, so it inherits the execution context of the saga.
+                detached = Task.Run(
+                    async () =>
+                    {
+                        await gate.Task.ConfigureAwait(false);
+                        await PublishAsync(root!, NewStep(), token).ConfigureAwait(false);
+                    },
+                    token
+                );
+                return Add(saga, 1);
+            });
+        });
+        root = provider;
+
+        await PublishAsync(provider, new Trigger { SagaId = SagaId }, cancellationToken);
+        await provider
+            .GetRequiredService<ISagaRepository<CountingState>>()
+            .SaveAsync(SagaId, new CountingState { Count = 50 }, cancellationToken);
+        gate.SetResult();
+        await detached;
+
+        _ = await Assert.That((await LoadAsync(provider, cancellationToken))!.Count).IsEqualTo(51);
+    }
+
+    [Test]
+    public async Task PublishAsync_WithOutbox_StoresTheEventBeforeTheSagaRuns(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var provider = Build(s =>
+        {
+            _ = s.AddPulse(c => c.AddOutbox());
+            _ = s.AddScoped<IEventOutbox, JournalOutbox>();
+        });
+
+        await PublishAsync(provider, NewStep(), cancellationToken);
+
+        _ = await Assert
+            .That(provider.GetRequiredService<Journal>().Entries)
+            .IsEquivalentTo(["outbox", "saga"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task PublishAsync_OutboxFails_DoesNotRunSaga(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var provider = Build(s =>
+        {
+            _ = s.AddPulse(c => c.AddOutbox());
+            _ = s.AddScoped<IEventOutbox, FailingOutbox>();
+        });
+
+        _ = await Assert.ThrowsAsync<AggregateException>(() => PublishAsync(provider, NewStep(), cancellationToken));
+
+        _ = await Assert.That(await LoadAsync(provider, cancellationToken)).IsNull();
+    }
+
+    [Test]
+    public async Task InMemorySagaRepository_InvalidUse_Throws(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var repository = new InMemorySagaRepository<CountingState>();
+        var cancelled = new CancellationToken(canceled: true);
+
+        _ = await Assert
+            .That(() => repository.SaveAsync(SagaId, null!, cancellationToken))
+            .Throws<ArgumentNullException>();
+        _ = await Assert.That(() => repository.LoadAsync(SagaId, cancelled)).Throws<OperationCanceledException>();
+        _ = await Assert
+            .That(() => repository.SaveAsync(SagaId, new CountingState(), cancelled))
+            .Throws<OperationCanceledException>();
+        _ = await Assert.That(() => repository.DeleteAsync(SagaId, cancelled)).Throws<OperationCanceledException>();
+    }
+
+    private static IServiceCollection Handle<TSaga, TEvent>(
+        IServiceCollection services,
+        Func<TSaga, TEvent, CancellationToken, Task> handle
+    )
+        where TEvent : ISagaEvent =>
+        services.AddSingleton<ISagaHandler<TSaga, TEvent>>(new DelegateHandler<TSaga, TEvent>(handle));
+
+    private static IServiceCollection HandleScoped<TSaga, TEvent>(
+        IServiceCollection services,
+        Func<IServiceProvider, Func<TSaga, TEvent, CancellationToken, Task>> factory
+    )
+        where TEvent : ISagaEvent =>
+        services.AddScoped<ISagaHandler<TSaga, TEvent>>(sp => new DelegateHandler<TSaga, TEvent>(factory(sp)));
+
+    private static Task Add(CountingSaga saga, int value)
+    {
+        saga.State.Count += value;
+        return Task.CompletedTask;
+    }
+
+    private static Task Fail(string message) => Task.FromException(new InvalidOperationException(message));
+
+    private sealed class DelegateHandler<TSaga, TEvent>(Func<TSaga, TEvent, CancellationToken, Task> handle)
+        : ISagaHandler<TSaga, TEvent>
+        where TEvent : ISagaEvent
+    {
+        public Task HandleAsync(TSaga saga, TEvent message, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            return handle(saga, message, cancellationToken);
+        }
+    }
+
+    private sealed class AroundInterceptor<TEvent>(Journal journal) : IEventInterceptor<TEvent>
+        where TEvent : IEvent
+    {
+        public async Task HandleAsync(
+            TEvent message,
+            Func<TEvent, CancellationToken, Task> handler,
+            CancellationToken cancellationToken = default
+        )
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            journal.Entries.Add("before");
+            await handler(message, cancellationToken).ConfigureAwait(false);
+            journal.Entries.Add("after");
+        }
+    }
+
+    private sealed class SwallowingInterceptor : IEventInterceptor<Step>
+    {
+        public Task HandleAsync(
+            Step message,
+            Func<Step, CancellationToken, Task> handler,
+            CancellationToken cancellationToken = default
+        )
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class CancellingHandler(CancellationTokenSource source) : IEventHandler<Step>
+    {
+        public async Task HandleAsync(Step message, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            await source.CancelAsync().ConfigureAwait(false);
+        }
+    }
+
+    private sealed class RecordingPolicy : ISagaCompletionPolicy<CountingState>
+    {
+        public bool Result { get; init; }
+
+        public bool Throws { get; init; }
+
+        public List<int> Evaluated { get; } = [];
+
+        public bool IsComplete(CountingState state)
+        {
+            Evaluated.Add(state.Count);
+            return Throws ? throw new InvalidOperationException("policy failed") : Result;
+        }
+    }
+
+    private sealed class JournalOutbox(Journal journal) : IEventOutbox
+    {
+        public Task StoreAsync<TEvent>(TEvent message, CancellationToken cancellationToken = default)
+            where TEvent : IEvent
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            journal.Entries.Add("outbox");
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FailingOutbox : IEventOutbox
+    {
+        public Task StoreAsync<TEvent>(TEvent message, CancellationToken cancellationToken = default)
+            where TEvent : IEvent
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            return Fail("outbox");
+        }
+    }
+
     private sealed class Journal
     {
         public List<string> Entries { get; } = [];
@@ -459,14 +1012,31 @@ public sealed class SagaProcessorTests
 
         public List<string> Operations { get; } = [];
 
-        public Task<CountingState?> LoadAsync(Guid correlationId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(
+        public string? FailOn { get; init; }
+
+        private void ThrowIf(string operation)
+        {
+            if (FailOn == operation)
+            {
+                throw new InvalidOperationException($"{operation} failed");
+            }
+        }
+
+        public Task<CountingState?> LoadAsync(Guid correlationId, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ThrowIf("load");
+
+            return Task.FromResult(
                 _counts.TryGetValue(correlationId, out var count) ? new CountingState { Count = count } : null
             );
+        }
 
         public Task SaveAsync(Guid correlationId, CountingState state, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            ThrowIf("save");
 
             _counts[correlationId] = state.Count;
             Operations.Add($"save {state.Count}");
@@ -476,6 +1046,8 @@ public sealed class SagaProcessorTests
         public Task DeleteAsync(Guid correlationId, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            ThrowIf("delete");
 
             _ = _counts.Remove(correlationId);
             Operations.Add("delete");
