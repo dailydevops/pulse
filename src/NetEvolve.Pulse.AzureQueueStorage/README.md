@@ -126,3 +126,41 @@ Each outbox message is sent as a Base64-encoded UTF-8 JSON envelope:
 | `createdAt` | Creation timestamp of the outbox message. |
 
 The envelope is serialized with the `JsonSerializerOptions` configured through `services.Configure<JsonSerializerOptions>(...)`, the same options the default `IPayloadSerializer` uses, so converters and the encoder apply, for example to `createdAt`. The property names are fixed and the optional identifiers are always written, and `DefaultIgnoreCondition`, `ReferenceHandler` and `WriteIndented` are reset for the envelope, so neither these settings nor a naming policy change its shape or size. An internal source-generated context is appended to a copy of the options as fallback resolver, so the envelope needs no reflection in trimmed or NativeAOT applications.
+
+## Requirements
+
+- .NET 8.0, .NET 9.0, or .NET 10.0
+- An Azure Storage account, or the Azurite emulator
+- `Azure.Storage.Queues` and `Azure.Identity` (installed as dependencies)
+
+## Related Packages
+
+- [**NetEvolve.Pulse**](https://www.nuget.org/packages/NetEvolve.Pulse/) - Core mediator and outbox abstractions
+- [**NetEvolve.Pulse.Extensibility**](https://www.nuget.org/packages/NetEvolve.Pulse.Extensibility/) - Core contracts and abstractions
+- [**NetEvolve.Pulse.EntityFramework**](https://www.nuget.org/packages/NetEvolve.Pulse.EntityFramework/) - Entity Framework Core persistence for the outbox pattern
+- [**NetEvolve.Pulse.SqlServer**](https://www.nuget.org/packages/NetEvolve.Pulse.SqlServer/) - SQL Server ADO.NET persistence for the outbox pattern
+- [**NetEvolve.Pulse.PostgreSql**](https://www.nuget.org/packages/NetEvolve.Pulse.PostgreSql/) - PostgreSQL ADO.NET persistence for the outbox pattern
+- [**NetEvolve.Pulse.AzureServiceBus**](https://www.nuget.org/packages/NetEvolve.Pulse.AzureServiceBus/) - Azure Service Bus transport for the outbox pattern
+
+## Documentation
+
+For complete documentation, please visit the [official documentation](https://github.com/dailydevops/pulse/blob/main/README.md).
+
+## Contributing
+
+Contributions are welcome! Please read the [Contributing Guidelines](https://github.com/dailydevops/pulse/blob/main/CONTRIBUTING.md) before submitting a pull request.
+
+## Support
+
+- **Issues**: Report bugs or request features on [GitHub Issues](https://github.com/dailydevops/pulse/issues)
+- **Documentation**: Read the full documentation at [https://github.com/dailydevops/pulse](https://github.com/dailydevops/pulse)
+
+## License
+
+This project is licensed under the MIT License - see the [LICENSE](https://github.com/dailydevops/pulse/blob/main/LICENSE) file for details.
+
+---
+
+> [!NOTE]
+> **Made with ❤️ by the NetEvolve Team**
+> Visit us at [https://daily-devops.net](https://daily-devops.net) for more information about our services and solutions.
