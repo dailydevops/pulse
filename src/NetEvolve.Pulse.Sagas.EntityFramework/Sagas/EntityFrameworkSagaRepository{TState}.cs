@@ -17,12 +17,12 @@ using Microsoft.Extensions.DependencyInjection;
 /// orphans existing records.
 /// </para>
 /// <para>
-/// <see cref="SaveAsync"/> and <see cref="DeleteAsync"/> call <c>SaveChangesAsync</c>, which also writes all other
-/// pending changes of the context. Use an explicit transaction to make them atomic with later changes. There is no
-/// optimistic concurrency: concurrent updates of one saga instance overwrite each other.
+/// Every operation uses its own context, so pending changes of the caller's context are never
+/// saved. In turn, saga state does not share a context or transaction with other data of the application. There is
+/// no optimistic concurrency: concurrent updates of one saga instance overwrite each other.
 /// </para>
 /// <para>
-/// Trimmed and NativeAOT applications must pass <see cref="JsonSerializerOptions"/> whose
+/// Trimmed and NativeAOT applications must supply <see cref="JsonSerializerOptions"/> whose
 /// <see cref="JsonSerializerOptions.TypeInfoResolver"/> is a source-generated context covering
 /// <typeparamref name="TState"/>.
 /// </para>
@@ -32,16 +32,19 @@ public sealed class EntityFrameworkSagaRepository<TState> : ISagaRepository<TSta
 {
     private static readonly string SagaType = typeof(TState).FullName!;
 
-    private readonly DbContext _context;
+    private readonly Func<CancellationToken, Task<DbContext>> _createContext;
     private readonly TimeProvider _timeProvider;
     private readonly JsonSerializerOptions _serializerOptions;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EntityFrameworkSagaRepository{TState}"/> class.
     /// </summary>
-    /// <param name="context">The context which stores the saga state.</param>
+    /// <param name="createContext">
+    /// Creates a new context which stores the saga state, for example through an <c>IDbContextFactory</c>. The
+    /// repository disposes it.
+    /// </param>
     /// <param name="timeProvider">Provides the timestamps of the records.</param>
-    /// <param name="serializerOptions">The options used to serialize the state.</param>
+    /// <param name="serializerOptions">The options used to serialize the state. The instance is not modified.</param>
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2026:RequiresUnreferencedCode",
@@ -53,17 +56,19 @@ public sealed class EntityFrameworkSagaRepository<TState> : ISagaRepository<TSta
         Justification = "MakeReadOnly only uses reflection while JsonSerializer.IsReflectionEnabledByDefault is true, a feature switch that is false in trimmed and NativeAOT applications."
     )]
     public EntityFrameworkSagaRepository(
-        [FromKeyedServices(SagaEntityFrameworkExtensions.ServiceKey)] DbContext context,
+        [FromKeyedServices(SagaEntityFrameworkExtensions.ServiceKey)]
+            Func<CancellationToken, Task<DbContext>> createContext,
         TimeProvider timeProvider,
         [FromKeyedServices(SagaEntityFrameworkExtensions.ServiceKey)] JsonSerializerOptions? serializerOptions = null
     )
     {
-        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(createContext);
         ArgumentNullException.ThrowIfNull(timeProvider);
 
-        _context = context;
+        _createContext = createContext;
         _timeProvider = timeProvider;
-        _serializerOptions = serializerOptions ?? new JsonSerializerOptions();
+        // A copy, so that making it read-only never affects the instance of the application.
+        _serializerOptions = new JsonSerializerOptions(serializerOptions ?? new JsonSerializerOptions());
 
         // Adds the reflection resolver to options without one, unless reflection is disabled.
         _serializerOptions.MakeReadOnly(populateMissingResolver: true);
@@ -74,14 +79,13 @@ public sealed class EntityFrameworkSagaRepository<TState> : ISagaRepository<TSta
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Not tracked, so a long-living context never serves stale state.
-        var entity = await _context
-            .Set<SagaStateEntity>()
-            .AsNoTracking()
-            .SingleOrDefaultAsync(e => e.SagaType == SagaType && e.CorrelationId == correlationId, cancellationToken)
-            .ConfigureAwait(false);
+        var context = await _createContext(cancellationToken).ConfigureAwait(false);
+        await using (context.ConfigureAwait(false))
+        {
+            var entity = await FindAsync(context, correlationId, cancellationToken).ConfigureAwait(false);
 
-        return entity is null ? null : JsonSerializer.Deserialize(entity.StateJson, GetTypeInfo());
+            return entity is null ? null : JsonSerializer.Deserialize(entity.StateJson, GetTypeInfo());
+        }
     }
 
     /// <inheritdoc />
@@ -92,27 +96,34 @@ public sealed class EntityFrameworkSagaRepository<TState> : ISagaRepository<TSta
 
         var json = JsonSerializer.Serialize(state, GetTypeInfo());
         var now = _timeProvider.GetUtcNow();
-        var entity = await FindAsync(correlationId, cancellationToken).ConfigureAwait(false);
 
-        if (entity is null)
+        var context = await _createContext(cancellationToken).ConfigureAwait(false);
+        await using (context.ConfigureAwait(false))
         {
-            entity = new SagaStateEntity
+            var entity = await FindAsync(context, correlationId, cancellationToken).ConfigureAwait(false);
+            if (entity is null)
             {
-                SagaType = SagaType,
-                CorrelationId = correlationId,
-                StateJson = json,
-                CreatedAt = now,
-                UpdatedAt = now,
-            };
-            _ = _context.Set<SagaStateEntity>().Add(entity);
-        }
-        else
-        {
-            entity.StateJson = json;
-            entity.UpdatedAt = now;
-        }
+                _ = context
+                    .Set<SagaStateEntity>()
+                    .Add(
+                        new SagaStateEntity
+                        {
+                            SagaType = SagaType,
+                            CorrelationId = correlationId,
+                            StateJson = json,
+                            CreatedAt = now,
+                            UpdatedAt = now,
+                        }
+                    );
+            }
+            else
+            {
+                entity.StateJson = json;
+                entity.UpdatedAt = now;
+            }
 
-        await SaveChangesAndDetachAsync(entity, cancellationToken).ConfigureAwait(false);
+            _ = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc />
@@ -120,31 +131,23 @@ public sealed class EntityFrameworkSagaRepository<TState> : ISagaRepository<TSta
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var entity = await FindAsync(correlationId, cancellationToken).ConfigureAwait(false);
-        if (entity is not null)
+        var context = await _createContext(cancellationToken).ConfigureAwait(false);
+        await using (context.ConfigureAwait(false))
         {
-            _ = _context.Set<SagaStateEntity>().Remove(entity);
-            await SaveChangesAndDetachAsync(entity, cancellationToken).ConfigureAwait(false);
+            var entity = await FindAsync(context, correlationId, cancellationToken).ConfigureAwait(false);
+            if (entity is not null)
+            {
+                _ = context.Set<SagaStateEntity>().Remove(entity);
+                _ = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            }
         }
     }
 
-    private ValueTask<SagaStateEntity?> FindAsync(Guid correlationId, CancellationToken cancellationToken) =>
-        _context.Set<SagaStateEntity>().FindAsync([SagaType, correlationId], cancellationToken);
-
-    private async Task SaveChangesAndDetachAsync(SagaStateEntity entity, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        try
-        {
-            _ = await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            // Neither a stale copy nor a failed change must stay in the caller's context.
-            _context.Entry(entity).State = EntityState.Detached;
-        }
-    }
+    private static ValueTask<SagaStateEntity?> FindAsync(
+        DbContext context,
+        Guid correlationId,
+        CancellationToken cancellationToken
+    ) => context.Set<SagaStateEntity>().FindAsync([SagaType, correlationId], cancellationToken);
 
     private JsonTypeInfo<TState> GetTypeInfo() => (JsonTypeInfo<TState>)_serializerOptions.GetTypeInfo(typeof(TState));
 }

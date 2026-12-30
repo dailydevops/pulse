@@ -4,7 +4,7 @@
 [![NuGet Downloads](https://img.shields.io/nuget/dt/NetEvolve.Pulse.Sagas.EntityFramework.svg)](https://www.nuget.org/packages/NetEvolve.Pulse.Sagas.EntityFramework/)
 [![License](https://img.shields.io/github/license/dailydevops/pulse.svg)](https://github.com/dailydevops/pulse/blob/main/LICENSE)
 
-Entity Framework Core saga state repository for [NetEvolve.Pulse.Sagas](../NetEvolve.Pulse.Sagas/README.md). Saga state is stored as JSON in your own `DbContext`, with any EF Core database provider.
+Entity Framework Core saga state repository for [NetEvolve.Pulse.Sagas](../NetEvolve.Pulse.Sagas/README.md). Saga state is stored as JSON through your own `DbContext` type, with any EF Core database provider.
 
 ## Installation
 
@@ -21,15 +21,17 @@ protected override void OnModelCreating(ModelBuilder modelBuilder) =>
     modelBuilder.ApplyConfiguration(new SagaStateEntityConfiguration());
 ```
 
-Register the context and select the repository:
+Register a context factory and select the repository:
 
 ```csharp
-services.AddDbContext<MyDbContext>(options => options.UseSqlServer(connectionString));
+services.AddDbContextFactory<MyDbContext>(options => options.UseSqlServer(connectionString));
 
 services.AddPulse(c => c.AddSagas(s =>
     s.RegisterSaga<OrderSaga, OrderState>()
      .UseEntityFrameworkRepository<MyDbContext>()));
 ```
+
+The repository requires an `IDbContextFactory<MyDbContext>` and creates a context per operation. Without one, resolving the repository fails. `AddDbContextFactory` also registers `MyDbContext` itself, so it replaces an `AddDbContext` call.
 
 The repository is used for all sagas. A closed `ISagaRepository<TState>` registration still takes precedence for its state type.
 
@@ -49,7 +51,17 @@ Renaming or moving a state type, or changing the assembly version of a type argu
 
 ## Serialization
 
-Pass `JsonSerializerOptions` to control serialization. Trimmed and NativeAOT applications must supply a source-generated context:
+The options are taken from the first of:
+
+1. The `JsonSerializerOptions` passed to `UseEntityFrameworkRepository`.
+2. The `IOptions<JsonSerializerOptions>` configured in the application, for example with `services.Configure<JsonSerializerOptions>(...)`.
+3. The defaults of `System.Text.Json`.
+
+The repository works on a copy and does not modify your instance.
+
+> **Warning:** Changing application-wide JSON settings, such as the naming policy or converters, can make stored sagas unreadable or load them with missing values. Pass dedicated options to decouple saga storage from the application settings.
+
+Trimmed and NativeAOT applications must supply a source-generated context:
 
 ```csharp
 s.UseEntityFrameworkRepository<MyDbContext>(
@@ -58,6 +70,7 @@ s.UseEntityFrameworkRepository<MyDbContext>(
 
 ## Transactions and Concurrency
 
-- Saving and deleting call `SaveChangesAsync`, which also writes all other pending changes of the context. Use an explicit transaction to make saga state atomic with further changes.
+- Every operation uses its own context, so pending changes of your context are never saved by the repository.
+- In turn, saga state cannot share a context or transaction with your aggregates: a saga can be saved although a later change of yours fails, and the other way round.
 - There is no optimistic concurrency and no locking: concurrent events for the same saga instance can overwrite each other.
 - EF Core itself offers only limited NativeAOT support; see the EF Core documentation.

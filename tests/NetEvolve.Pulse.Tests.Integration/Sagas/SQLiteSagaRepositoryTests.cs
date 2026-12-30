@@ -23,7 +23,7 @@ public sealed class SQLiteSagaRepositoryTests
         var database = Path.Combine(Path.GetTempPath(), $"pulse-saga-{Guid.NewGuid():N}.db");
         var services = new ServiceCollection();
         _ = services.AddLogging();
-        _ = services.AddDbContext<SagaContext>(o => o.UseSqlite($"Data Source={database};Pooling=False"));
+        _ = services.AddDbContextFactory<SagaContext>(o => o.UseSqlite($"Data Source={database};Pooling=False"));
         _ = services.AddPulse(c =>
             c.AddSagas(s => s.RegisterSaga<CounterSaga, CounterState>().UseEntityFrameworkRepository<SagaContext>())
         );

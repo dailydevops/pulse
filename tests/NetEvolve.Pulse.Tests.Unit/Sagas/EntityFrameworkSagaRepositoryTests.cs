@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NetEvolve.Extensions.TUnit;
 using NetEvolve.Pulse.Extensibility;
@@ -27,20 +28,23 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
 
     private readonly FakeTimeProvider _time = new(Start);
 
-    private EntityFrameworkSagaRepository<TState> Repository<TState>(
-        SagaDbContext context,
-        JsonSerializerOptions? options = null
-    )
-        where TState : class, ISagaState => new(context, _time, options);
+    private static Func<CancellationToken, Task<DbContext>> Contexts(DbContextOptions<SagaDbContext> options) =>
+        cancellationToken =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            return Task.FromResult<DbContext>(new SagaDbContext(options));
+        };
+
+    private EntityFrameworkSagaRepository<TState> Repository<TState>(JsonSerializerOptions? options = null)
+        where TState : class, ISagaState => new(Contexts(_options), _time, options);
 
     [Test]
     public async Task LoadAsync_UnknownId_ReturnsNull(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        await using var context = new SagaDbContext(_options);
-
-        _ = await Assert.That(await Repository<FirstState>(context).LoadAsync(SagaId, cancellationToken)).IsNull();
+        _ = await Assert.That(await Repository<FirstState>().LoadAsync(SagaId, cancellationToken)).IsNull();
     }
 
     [Test]
@@ -48,20 +52,14 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        await using (var context = new SagaDbContext(_options))
-        {
-            await Repository<FirstState>(context).SaveAsync(SagaId, new FirstState { Count = 1 }, cancellationToken);
-        }
+        await Repository<FirstState>().SaveAsync(SagaId, new FirstState { Count = 1 }, cancellationToken);
 
         _time.Advance(TimeSpan.FromMinutes(5));
 
-        await using (var context = new SagaDbContext(_options))
-        {
-            await Repository<FirstState>(context).SaveAsync(SagaId, new FirstState { Count = 2 }, cancellationToken);
-        }
+        await Repository<FirstState>().SaveAsync(SagaId, new FirstState { Count = 2 }, cancellationToken);
 
         await using var verify = new SagaDbContext(_options);
-        var state = await Repository<FirstState>(verify).LoadAsync(SagaId, cancellationToken);
+        var state = await Repository<FirstState>().LoadAsync(SagaId, cancellationToken);
         var entity = await verify.Set<SagaStateEntity>().SingleAsync(cancellationToken);
 
         _ = await Assert.That(state!.Count).IsEqualTo(2);
@@ -71,42 +69,17 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
     }
 
     [Test]
-    public async Task SaveAsync_SameContext_LeavesNothingTrackedAndSeesExternalChanges(
-        CancellationToken cancellationToken
-    )
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        await using var context = new SagaDbContext(_options);
-        var repository = Repository<FirstState>(context);
-
-        await repository.SaveAsync(SagaId, new FirstState { Count = 1 }, cancellationToken);
-
-        await using (var other = new SagaDbContext(_options))
-        {
-            await Repository<FirstState>(other).SaveAsync(SagaId, new FirstState { Count = 7 }, cancellationToken);
-        }
-
-        var state = await repository.LoadAsync(SagaId, cancellationToken);
-
-        _ = await Assert.That(state!.Count).IsEqualTo(7);
-        _ = await Assert.That(context.ChangeTracker.Entries().Count()).IsEqualTo(0);
-    }
-
-    [Test]
     public async Task DeleteAsync_RemovesOnlyOwnSagaType(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        await using var context = new SagaDbContext(_options);
-        await Repository<FirstState>(context).SaveAsync(SagaId, new FirstState { Count = 1 }, cancellationToken);
-        await Repository<SecondState>(context)
-            .SaveAsync(SagaId, new SecondState { Name = "synthetic" }, cancellationToken);
+        await Repository<FirstState>().SaveAsync(SagaId, new FirstState { Count = 1 }, cancellationToken);
+        await Repository<SecondState>().SaveAsync(SagaId, new SecondState { Name = "synthetic" }, cancellationToken);
 
-        await Repository<FirstState>(context).DeleteAsync(SagaId, cancellationToken);
+        await Repository<FirstState>().DeleteAsync(SagaId, cancellationToken);
 
-        _ = await Assert.That(await Repository<FirstState>(context).LoadAsync(SagaId, cancellationToken)).IsNull();
-        var other = await Repository<SecondState>(context).LoadAsync(SagaId, cancellationToken);
+        _ = await Assert.That(await Repository<FirstState>().LoadAsync(SagaId, cancellationToken)).IsNull();
+        var other = await Repository<SecondState>().LoadAsync(SagaId, cancellationToken);
         _ = await Assert.That(other!.Name).IsEqualTo("synthetic");
     }
 
@@ -117,7 +90,7 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
 
         await using var context = new SagaDbContext(_options);
 
-        await Repository<FirstState>(context).DeleteAsync(SagaId, cancellationToken);
+        await Repository<FirstState>().DeleteAsync(SagaId, cancellationToken);
 
         _ = await Assert.That(await context.Set<SagaStateEntity>().CountAsync(cancellationToken)).IsEqualTo(0);
     }
@@ -127,10 +100,8 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        await using var context = new SagaDbContext(_options);
-
         _ = await Assert
-            .That(() => Repository<FirstState>(context).SaveAsync(SagaId, null!, cancellationToken))
+            .That(() => Repository<FirstState>().SaveAsync(SagaId, null!, cancellationToken))
             .Throws<ArgumentNullException>();
     }
 
@@ -145,7 +116,7 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
             TypeInfoResolver = StateContext.Default,
         };
         await using var context = new SagaDbContext(_options);
-        var repository = Repository<FirstState>(context, serializerOptions);
+        var repository = Repository<FirstState>(serializerOptions);
 
         await repository.SaveAsync(SagaId, new FirstState { Count = 3 }, cancellationToken);
 
@@ -161,7 +132,7 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
 
         var services = new ServiceCollection();
         _ = services.AddLogging();
-        _ = services.AddDbContext<SagaDbContext>(o => o.UseInMemoryDatabase(Guid.NewGuid().ToString()));
+        _ = services.AddDbContextFactory<SagaDbContext>(o => o.UseInMemoryDatabase(Guid.NewGuid().ToString()));
         _ = services.AddPulse(c =>
             c.AddSagas(s =>
                 s.UseEntityFrameworkRepository<SagaDbContext>(
@@ -196,12 +167,12 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
     }
 
     [Test]
-    public async Task SaveAsync_RepeatedOnOneContextWithSameInstance_Upserts(CancellationToken cancellationToken)
+    public async Task SaveAsync_RepeatedWithSameInstance_Upserts(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         await using var context = new SagaDbContext(_options);
-        var repository = Repository<FirstState>(context);
+        var repository = Repository<FirstState>();
         var state = new FirstState { Count = 1 };
 
         await repository.SaveAsync(SagaId, state, cancellationToken);
@@ -219,13 +190,13 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
     }
 
     [Test]
-    public async Task PublishAsync_NestedPublishes_SaveEveryLevelOnOneContext(CancellationToken cancellationToken)
+    public async Task PublishAsync_NestedPublishes_SaveEveryLevel(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         var services = new ServiceCollection();
         _ = services.AddLogging();
-        _ = services.AddDbContext<SagaDbContext>(o => o.UseInMemoryDatabase(Guid.NewGuid().ToString()));
+        _ = services.AddDbContextFactory<SagaDbContext>(o => o.UseInMemoryDatabase(Guid.NewGuid().ToString()));
         _ = services.AddPulse(c =>
             c.AddSagas(s =>
                 s.RegisterSaga<RepublishingSaga, FirstState>().UseEntityFrameworkRepository<SagaDbContext>()
@@ -250,14 +221,12 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        await using var context = new SagaDbContext(_options);
-
         _ = await Assert
             .That(() => new EntityFrameworkSagaRepository<FirstState>(null!, _time))
             .Throws<ArgumentNullException>()
-            .WithParameterName("context");
+            .WithParameterName("createContext");
         _ = await Assert
-            .That(() => new EntityFrameworkSagaRepository<FirstState>(context, null!))
+            .That(() => new EntityFrameworkSagaRepository<FirstState>(Contexts(_options), null!))
             .Throws<ArgumentNullException>()
             .WithParameterName("timeProvider");
     }
@@ -267,8 +236,7 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        await using var context = new SagaDbContext(_options);
-        var repository = Repository<FirstState>(context);
+        var repository = Repository<FirstState>();
         await repository.SaveAsync(SagaId, new FirstState { Count = 1 }, cancellationToken);
         var cancelled = new CancellationToken(canceled: true);
 
@@ -281,16 +249,13 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
     }
 
     [Test]
-    public async Task SaveAndDelete_SaveChangesFails_PropagateAndLeaveNothingPending(
-        CancellationToken cancellationToken
-    )
+    public async Task SaveAndDelete_SaveChangesFails_PropagateAndKeepStoredState(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         var failure = new FailingSaveChanges();
         var options = new DbContextOptionsBuilder<SagaDbContext>(_options).AddInterceptors(failure).Options;
-        await using var context = new SagaDbContext(options);
-        var repository = Repository<FirstState>(context);
+        var repository = new EntityFrameworkSagaRepository<FirstState>(Contexts(options), _time);
         await repository.SaveAsync(SagaId, new FirstState { Count = 1 }, cancellationToken);
         failure.Enabled = true;
 
@@ -298,10 +263,6 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
             .That(() => repository.SaveAsync(SagaId, new FirstState { Count = 2 }, cancellationToken))
             .Throws<DbUpdateException>();
         _ = await Assert.That(() => repository.DeleteAsync(SagaId, cancellationToken)).Throws<DbUpdateException>();
-        _ = await Assert.That(context.ChangeTracker.Entries().Count()).IsEqualTo(0);
-
-        failure.Enabled = false;
-        _ = await context.SaveChangesAsync(cancellationToken);
         _ = await Assert.That((await repository.LoadAsync(SagaId, cancellationToken))!.Count).IsEqualTo(1);
     }
 
@@ -311,7 +272,7 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
         cancellationToken.ThrowIfCancellationRequested();
 
         await using var context = new SagaDbContext(_options);
-        var repository = Repository<FirstState>(context);
+        var repository = Repository<FirstState>();
         await repository.SaveAsync(SagaId, new FirstState { Count = 1 }, cancellationToken);
         var entity = await context.Set<SagaStateEntity>().SingleAsync(cancellationToken);
         entity.StateJson = "not json";
@@ -338,25 +299,6 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
         _ = await Assert
             .That(scope.ServiceProvider.GetRequiredService<ISagaRepository<SecondState>>())
             .IsTypeOf<InMemorySagaRepository<SecondState>>();
-    }
-
-    [Test]
-    public async Task UseEntityFrameworkRepository_ContextNotRegistered_FailsOnResolve(
-        CancellationToken cancellationToken
-    )
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var services = new ServiceCollection();
-        _ = services.AddLogging();
-        _ = services.AddPulse(c => c.AddSagas(s => s.UseEntityFrameworkRepository<SagaDbContext>()));
-
-        await using var provider = services.BuildServiceProvider();
-        await using var scope = provider.CreateAsyncScope();
-
-        _ = await Assert
-            .That(() => scope.ServiceProvider.GetRequiredService<ISagaRepository<FirstState>>())
-            .Throws<InvalidOperationException>();
     }
 
     [Test]
@@ -388,6 +330,131 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
         _ = await Assert.That(entity.GetTableName()).IsEqualTo("SagaState");
         _ = await Assert.That(entity.FindProperty(nameof(SagaStateEntity.SagaType))!.GetMaxLength()).IsEqualTo(400);
         _ = await Assert.That(entity.FindProperty(nameof(SagaStateEntity.StateJson))!.IsNullable).IsFalse();
+    }
+
+    [Test]
+    public async Task SerializerOptions_NotPassed_UsesOptionsFromDependencyInjection(
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var (json, applicationOptions) = await SaveThroughRegistrationAsync(
+            JsonNamingPolicy.CamelCase,
+            null,
+            cancellationToken
+        );
+
+        _ = await Assert.That(json).IsEqualTo("""{"count":5}""");
+        _ = await Assert.That(applicationOptions.IsReadOnly).IsFalse();
+    }
+
+    [Test]
+    public async Task SerializerOptions_Passed_WinOverDependencyInjection(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var explicitOptions = new JsonSerializerOptions();
+        var (json, applicationOptions) = await SaveThroughRegistrationAsync(
+            JsonNamingPolicy.CamelCase,
+            explicitOptions,
+            cancellationToken
+        );
+
+        _ = await Assert.That(json).IsEqualTo("""{"Count":5}""");
+        _ = await Assert.That(explicitOptions.IsReadOnly).IsFalse();
+        _ = await Assert.That(applicationOptions.IsReadOnly).IsFalse();
+    }
+
+    [Test]
+    public async Task SerializerOptions_NothingConfigured_UsesDefaults(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var (json, _) = await SaveThroughRegistrationAsync(null, null, cancellationToken);
+
+        _ = await Assert.That(json).IsEqualTo("""{"Count":5}""");
+    }
+
+    [Test]
+    public async Task SaveAndDelete_DoNotSavePendingChangesOfTheCaller(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var services = new ServiceCollection();
+        _ = services.AddLogging();
+        var database = Guid.NewGuid().ToString();
+        _ = services.AddDbContextFactory<SagaDbContext>(o => o.UseInMemoryDatabase(database));
+        _ = services.AddPulse(c => c.AddSagas(s => s.UseEntityFrameworkRepository<SagaDbContext>()));
+
+        await using var provider = services.BuildServiceProvider(validateScopes: true);
+        await using var scope = provider.CreateAsyncScope();
+        var callerContext = scope.ServiceProvider.GetRequiredService<SagaDbContext>();
+        var note = callerContext.Add(new Note { Id = 1 });
+        var repository = scope.ServiceProvider.GetRequiredService<ISagaRepository<FirstState>>();
+
+        await repository.SaveAsync(SagaId, new FirstState { Count = 1 }, cancellationToken);
+        await repository.SaveAsync(SagaId, new FirstState { Count = 2 }, cancellationToken);
+        await repository.DeleteAsync(SagaId, cancellationToken);
+
+        _ = await Assert.That(note.State).IsEqualTo(EntityState.Added);
+        await using var verify = await provider
+            .GetRequiredService<IDbContextFactory<SagaDbContext>>()
+            .CreateDbContextAsync(cancellationToken);
+        _ = await Assert.That(await verify.Set<Note>().CountAsync(cancellationToken)).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task UseEntityFrameworkRepository_ContextFactoryNotRegistered_FailsWithHint(
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var services = new ServiceCollection();
+        _ = services.AddLogging();
+        _ = services.AddDbContext<SagaDbContext>(o => o.UseInMemoryDatabase(Guid.NewGuid().ToString()));
+        _ = services.AddPulse(c => c.AddSagas(s => s.UseEntityFrameworkRepository<SagaDbContext>()));
+
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+
+        _ = await Assert
+            .That(() => scope.ServiceProvider.GetRequiredService<ISagaRepository<FirstState>>())
+            .Throws<InvalidOperationException>()
+            .WithMessageContaining("AddDbContextFactory<SagaDbContext>", StringComparison.Ordinal);
+    }
+
+    private static async Task<(string Json, JsonSerializerOptions ApplicationOptions)> SaveThroughRegistrationAsync(
+        JsonNamingPolicy? applicationNaming,
+        JsonSerializerOptions? explicitOptions,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var services = new ServiceCollection();
+        _ = services.AddLogging();
+        var database = Guid.NewGuid().ToString();
+        _ = services.AddDbContextFactory<SagaDbContext>(o => o.UseInMemoryDatabase(database));
+        _ = services.AddPulse(c => c.AddSagas(s => s.UseEntityFrameworkRepository<SagaDbContext>(explicitOptions)));
+        if (applicationNaming is not null)
+        {
+            _ = services.Configure<JsonSerializerOptions>(o => o.PropertyNamingPolicy = applicationNaming);
+        }
+
+        await using var provider = services.BuildServiceProvider(validateScopes: true);
+        await using var scope = provider.CreateAsyncScope();
+
+        await scope
+            .ServiceProvider.GetRequiredService<ISagaRepository<FirstState>>()
+            .SaveAsync(SagaId, new FirstState { Count = 5 }, cancellationToken);
+        var entity = await scope
+            .ServiceProvider.GetRequiredService<SagaDbContext>()
+            .Set<SagaStateEntity>()
+            .SingleAsync(cancellationToken);
+
+        return (entity.StateJson, provider.GetRequiredService<IOptions<JsonSerializerOptions>>().Value);
     }
 
     private sealed class Step : ISagaEvent
@@ -438,8 +505,16 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
 
     internal sealed class SagaDbContext(DbContextOptions<SagaDbContext> options) : DbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
             _ = modelBuilder.ApplyConfiguration(new SagaStateEntityConfiguration());
+            _ = modelBuilder.Entity<Note>();
+        }
+    }
+
+    internal sealed class Note
+    {
+        public int Id { get; set; }
     }
 
     internal sealed class FirstState : ISagaState
