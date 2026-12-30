@@ -762,6 +762,70 @@ public sealed class SagaProcessorTests
         _ = await Assert.That(() => repository.DeleteAsync(SagaId, cancelled)).Throws<OperationCanceledException>();
     }
 
+    [Test]
+    public async Task PublishAsync_DerivedEvent_DoesNotReachSagaHandlingItsBaseType(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var provider = Build(sagas: s => s.RegisterSaga<BaseEventSaga, BaseEventState>());
+        var repository = provider.GetRequiredService<ISagaRepository<BaseEventState>>();
+
+        await PublishAsync(provider, new DerivedEvent { SagaId = SagaId }, cancellationToken);
+        _ = await Assert.That(await repository.LoadAsync(SagaId, cancellationToken)).IsNull();
+
+        await PublishAsync(provider, new BaseEvent { SagaId = SagaId }, cancellationToken);
+        await PublishAsync(provider, new DerivedEvent { SagaId = SagaId }, cancellationToken);
+        _ = await Assert.That((await repository.LoadAsync(SagaId, cancellationToken))!.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task PublishAsync_DerivedEvent_IsNotStartingSagaStartedByItsBaseType(
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var provider = Build(
+            s => Handle<BaseEventSaga, DerivedEvent>(s, (saga, _, _) => Task.CompletedTask),
+            s => s.RegisterSaga<BaseEventSaga, BaseEventState>()
+        );
+        var repository = provider.GetRequiredService<ISagaRepository<BaseEventState>>();
+
+        await PublishAsync(provider, new DerivedEvent { SagaId = SagaId }, cancellationToken);
+
+        _ = await Assert.That(await repository.LoadAsync(SagaId, cancellationToken)).IsNull();
+    }
+
+    private class BaseEvent : TestSagaEvent;
+
+    private sealed class DerivedEvent : BaseEvent;
+
+    private sealed class BaseEventState : ISagaState
+    {
+        public int Count { get; set; }
+    }
+
+    private sealed class BaseEventSaga
+        : ISaga<BaseEventState>,
+            ISagaHandler<BaseEventSaga, BaseEvent>,
+            ISagaStartedBy<BaseEvent>
+    {
+        public Guid CorrelationId { get; private set; }
+
+        public BaseEventState State { get; private set; } = new();
+
+        public void Initialize(Guid correlationId, BaseEventState state) =>
+            (CorrelationId, State) = (correlationId, state);
+
+        public Task HandleAsync(BaseEventSaga saga, BaseEvent message, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            saga.State.Count++;
+            return Task.CompletedTask;
+        }
+    }
+
     private static IServiceCollection Handle<TSaga, TEvent>(
         IServiceCollection services,
         Func<TSaga, TEvent, CancellationToken, Task> handle

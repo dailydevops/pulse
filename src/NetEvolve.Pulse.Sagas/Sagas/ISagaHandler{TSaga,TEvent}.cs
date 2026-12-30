@@ -12,8 +12,11 @@ using NetEvolve.Pulse.Extensibility;
 /// Either the saga class implements this interface itself, which needs no further registration, or separate
 /// handler classes are registered in the service collection. All state changes must be made on the
 /// <c>saga</c> argument, which is the initialized instance.
+/// <para>
+/// The event type is matched exactly: a handler for a base event type does not receive derived events.
+/// </para>
 /// </remarks>
-public interface ISagaHandler<in TSaga, in TEvent>
+public interface ISagaHandler<in TSaga, TEvent>
     where TEvent : ISagaEvent
 {
     /// <summary>

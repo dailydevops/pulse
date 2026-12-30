@@ -77,6 +77,7 @@ services.AddPulse(c => c.AddSagas(s =>
 - **Identity**: the saga instance is selected by `ISagaEvent.SagaId`. It is independent of `IEvent.CorrelationId`. `Guid.Empty` throws `InvalidOperationException`.
 - **Start**: only events named by `ISagaStartedBy<TEvent>` on the saga class create a new instance. Other events without state are ignored.
 - **Handlers**: the saga class may implement `ISagaHandler<TSaga, TEvent>` itself. Further handlers are registered through `SagaBuilder.Services` and run after it. Handlers must change the `saga` argument they receive.
+- **Exact event types**: `ISagaHandler<TSaga, TEvent>` and `ISagaStartedBy<TEvent>` apply to the published event type only, not to types derived from it, whether the saga class or a separate class implements the handler. The published type is the `TEvent` of `PublishAsync<TEvent>`.
 - **Order**: sagas run after all regular event handlers, inside the event interceptor pipeline. If a regular handler fails, sagas are skipped.
 - **Persistence**: state is saved after all handlers of a saga succeed, then the completion policy is evaluated and completed state is deleted. A late or duplicate starting event therefore starts a new instance.
 - **Failures**: a failing saga is not saved; other sagas handling the same event still run.
