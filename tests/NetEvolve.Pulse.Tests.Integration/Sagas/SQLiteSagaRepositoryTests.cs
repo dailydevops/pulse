@@ -62,6 +62,8 @@ public sealed class SQLiteSagaRepositoryTests
 
     private static async Task PublishAsync(ServiceProvider provider, Guid sagaId, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         var scope = provider.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
@@ -76,6 +78,8 @@ public sealed class SQLiteSagaRepositoryTests
         CancellationToken cancellationToken
     )
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         var scope = provider.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
