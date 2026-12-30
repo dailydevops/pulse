@@ -104,9 +104,13 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
                     return;
                 }
 
+                // Computed before the queue is changed: an out of range delay must not cost the oldest item.
+                var now = _timeProvider.GetUtcNow();
+                var due = delay is { } wait ? now + wait : options?.DueAt ?? now;
+
                 if (_options.Capacity is not { } capacity || _ready.Count + _delayed.Count < capacity)
                 {
-                    Add(item, delay, options?.DueAt, key);
+                    Add(item, due, now, key);
                     return;
                 }
 
@@ -118,7 +122,7 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
                 if (_options.FullMode == QueueFullMode.DropOldest)
                 {
                     DropOldest();
-                    Add(item, delay, options?.DueAt, key);
+                    Add(item, due, now, key);
                     return;
                 }
 
@@ -160,17 +164,10 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
 
         if (_worker is { } worker)
         {
-            using var drain =
-                _options.ShutdownDrainTimeout > TimeSpan.Zero
-                    ? new CancellationTokenSource(_options.ShutdownDrainTimeout, _timeProvider)
-                    : new CancellationTokenSource();
+            // A zero timeout cancels right away; very long ones are capped because timers reject them.
+            using var drain = new CancellationTokenSource(Cap(_options.ShutdownDrainTimeout), _timeProvider);
             using var onDrainTimeout = drain.Token.Register(_abort.Cancel);
             using var onHostTimeout = cancellationToken.Register(_abort.Cancel);
-
-            if (_options.ShutdownDrainTimeout == TimeSpan.Zero)
-            {
-                await _abort.CancelAsync().ConfigureAwait(false);
-            }
 
             // A consumer that ignores its token must not block the shutdown beyond the host's limit.
             _ = await Task.WhenAny(worker, Task.Delay(Timeout.Infinite, cancellationToken)).ConfigureAwait(false);
@@ -247,9 +244,10 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
 
             if (!_stopping && _ready.Count < _batchSize)
             {
-                var deadline = _ready.Min(x => x.DueAt) + _batchMaxWait;
-                if (deadline > now)
+                var remaining = _batchMaxWait - (now - _ready.Min(x => x.DueAt));
+                if (remaining > TimeSpan.Zero)
                 {
+                    var deadline = now + Cap(remaining);
                     return (null, wake < deadline ? wake : deadline, _changed, false);
                 }
             }
@@ -297,17 +295,8 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var delay = Timeout.InfiniteTimeSpan;
-        if (wake is { } until)
-        {
-            var remaining = until - _timeProvider.GetUtcNow();
-            if (remaining <= TimeSpan.Zero)
-            {
-                return;
-            }
-
-            delay = remaining < MaxTimer ? remaining : MaxTimer;
-        }
+        // The time may already have passed; the timer then completes right away.
+        var delay = wake is { } until ? Cap(until - _timeProvider.GetUtcNow()) : Timeout.InfiniteTimeSpan;
 
         var signaled = changed.Task;
         using var timerCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -418,10 +407,8 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
         }
     }
 
-    private void Add(TItem item, TimeSpan? delay, DateTimeOffset? dueAt, string? key)
+    private void Add(TItem item, DateTimeOffset due, DateTimeOffset now, string? key)
     {
-        var now = _timeProvider.GetUtcNow();
-        var due = delay is { } value ? now + value : dueAt ?? now;
         var entry = new QueuedItem<TItem>(item, due > now ? due : now, _sequence++, key);
 
         _ = (due > now ? _delayed : _ready).Add(entry);
@@ -473,6 +460,9 @@ internal sealed partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHost
         _changed = NewSignal();
         changed.SetResult();
     }
+
+    // Limits a duration to what a single timer accepts.
+    private static TimeSpan Cap(TimeSpan duration) => TimeSpan.FromTicks(Math.Clamp(duration.Ticks, 0, MaxTimer.Ticks));
 
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 

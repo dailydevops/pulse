@@ -48,7 +48,8 @@ public class QueueOptions<TItem>
 
     /// <summary>
     /// Gets or sets how long pending eligible items are still processed on shutdown.
-    /// <see cref="TimeSpan.Zero"/> cancels running work and discards everything. Default: five seconds.
+    /// <see cref="TimeSpan.Zero"/> cancels running work and discards everything; values above one day are treated as
+    /// one day. Default: five seconds.
     /// </summary>
     public TimeSpan ShutdownDrainTimeout { get; set; } = TimeSpan.FromSeconds(5);
 
