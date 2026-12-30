@@ -241,6 +241,31 @@ public sealed class AzureQueueStorageExtensionsTests
         }
     }
 
+    [Test]
+    public async Task UseAzureQueueStorageTransport_ConfigureOptions_overrides_configuration_section()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection([
+                new KeyValuePair<string, string?>("Pulse:Transports:AzureQueueStorage:QueueName", "cfg-queue"),
+            ])
+            .Build();
+
+        IServiceCollection services = new ServiceCollection();
+        _ = services.AddSingleton<IConfiguration>(configuration);
+        _ = services.AddPulse(config =>
+            config.UseAzureQueueStorageTransport(FakeConnectionString, options => options.QueueName = "code-queue")
+        );
+
+        var provider = services.BuildServiceProvider();
+        await using (provider.ConfigureAwait(false))
+        {
+            var options =
+                provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<AzureQueueStorageTransportOptions>>();
+
+            _ = await Assert.That(options.Value.QueueName).IsEqualTo("code-queue");
+        }
+    }
+
     private sealed class DummyTransport : IMessageTransport
     {
         public Task SendAsync(OutboxMessage message, CancellationToken cancellationToken = default) =>
