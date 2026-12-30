@@ -42,6 +42,16 @@ public sealed class EntityFrameworkSagaRepository<TState> : ISagaRepository<TSta
     /// <param name="context">The context which stores the saga state.</param>
     /// <param name="timeProvider">Provides the timestamps of the records.</param>
     /// <param name="serializerOptions">The options used to serialize the state.</param>
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2026:RequiresUnreferencedCode",
+        Justification = "MakeReadOnly only uses reflection while JsonSerializer.IsReflectionEnabledByDefault is true, a feature switch that is false in trimmed and NativeAOT applications."
+    )]
+    [UnconditionalSuppressMessage(
+        "AOT",
+        "IL3050:RequiresDynamicCode",
+        Justification = "MakeReadOnly only uses reflection while JsonSerializer.IsReflectionEnabledByDefault is true, a feature switch that is false in trimmed and NativeAOT applications."
+    )]
     public EntityFrameworkSagaRepository(
         [FromKeyedServices(SagaEntityFrameworkExtensions.ServiceKey)] DbContext context,
         TimeProvider timeProvider,
@@ -53,7 +63,10 @@ public sealed class EntityFrameworkSagaRepository<TState> : ISagaRepository<TSta
 
         _context = context;
         _timeProvider = timeProvider;
-        _serializerOptions = WithDefaultResolver(serializerOptions ?? new JsonSerializerOptions());
+        _serializerOptions = serializerOptions ?? new JsonSerializerOptions();
+
+        // Adds the reflection resolver to options without one, unless reflection is disabled.
+        _serializerOptions.MakeReadOnly(populateMissingResolver: true);
     }
 
     /// <inheritdoc />
@@ -134,25 +147,4 @@ public sealed class EntityFrameworkSagaRepository<TState> : ISagaRepository<TSta
     }
 
     private JsonTypeInfo<TState> GetTypeInfo() => (JsonTypeInfo<TState>)_serializerOptions.GetTypeInfo(typeof(TState));
-
-    [UnconditionalSuppressMessage(
-        "Trimming",
-        "IL2026:RequiresUnreferencedCode",
-        Justification = "Guarded by JsonSerializer.IsReflectionEnabledByDefault, a feature switch that is false in trimmed and NativeAOT applications, so the reflection resolver is never rooted there."
-    )]
-    [UnconditionalSuppressMessage(
-        "AOT",
-        "IL3050:RequiresDynamicCode",
-        Justification = "Guarded by JsonSerializer.IsReflectionEnabledByDefault, a feature switch that is false in trimmed and NativeAOT applications, so the reflection resolver is never rooted there."
-    )]
-    private static JsonSerializerOptions WithDefaultResolver(JsonSerializerOptions options)
-    {
-        if (options.TypeInfoResolver is not null || !JsonSerializer.IsReflectionEnabledByDefault)
-        {
-            return options;
-        }
-
-        // Copy instead of mutating, the configured instance may be shared or already read-only.
-        return new JsonSerializerOptions(options) { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
-    }
 }
