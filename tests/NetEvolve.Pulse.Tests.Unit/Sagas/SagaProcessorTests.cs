@@ -677,8 +677,8 @@ public sealed class SagaProcessorTests
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var published = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var gate = new SemaphoreSlim(0);
+        using var published = new SemaphoreSlim(0);
         ServiceProvider? root = null;
         await using var provider = Build(s =>
         {
@@ -689,9 +689,9 @@ public sealed class SagaProcessorTests
                 _ = Task.Run(
                     async () =>
                     {
-                        await gate.Task.ConfigureAwait(false);
+                        await gate.WaitAsync(token).ConfigureAwait(false);
                         await PublishAsync(root!, NewStep(), token).ConfigureAwait(false);
-                        published.SetResult();
+                        _ = published.Release();
                     },
                     token
                 );
@@ -704,8 +704,8 @@ public sealed class SagaProcessorTests
         await provider
             .GetRequiredService<ISagaRepository<CountingState>>()
             .SaveAsync(SagaId, new CountingState { Count = 50 }, cancellationToken);
-        gate.SetResult();
-        await published.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        _ = gate.Release();
+        _ = await Assert.That(await published.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken)).IsTrue();
 
         _ = await Assert.That((await LoadAsync(provider, cancellationToken))!.Count).IsEqualTo(51);
     }
