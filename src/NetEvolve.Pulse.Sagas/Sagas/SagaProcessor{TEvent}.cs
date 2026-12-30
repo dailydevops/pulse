@@ -20,13 +20,8 @@ internal sealed class SagaProcessor<TEvent>(
 
         var exceptions = new List<Exception>();
 
-        foreach (var registration in registrations)
+        foreach (var registration in registrations.Where(r => r.Handles<TEvent>(serviceProvider)))
         {
-            if (!registration.Handles<TEvent>(serviceProvider))
-            {
-                continue;
-            }
-
             try
             {
                 await registration.ProcessAsync(serviceProvider, message, cancellationToken).ConfigureAwait(false);
