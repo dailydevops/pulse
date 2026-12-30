@@ -16,6 +16,8 @@ NetEvolve.Pulse is a high-performance CQRS mediator for ASP.NET Core that wires 
 - Parallel event dispatch for efficient domain event broadcasting
 - TimeProvider-aware for deterministic testing and scheduling scenarios
 - OpenTelemetry-friendly metrics and tracing through `AddActivityAndMetrics()`
+- **Stream queries** — dispatch `IStreamQueryHandler<TQuery, TResponse>` handlers with `StreamQueryAsync` and consume results as `IAsyncEnumerable<TResponse>`
+- **NativeAOT and trimming** — the core mediator pipeline is trim- and NativeAOT-safe; see [NativeAOT and Trimming](#nativeaot-and-trimming)
 
 ## Installation
 
@@ -499,11 +501,26 @@ Pulse suppresses a trim warning only where the reflected value is used safely:
 
 ## Related Packages
 
-- [**NetEvolve.Pulse.Dapr**](https://www.nuget.org/packages/NetEvolve.Pulse.Dapr/) - Dapr pub/sub integration for event dispatch
 - [**NetEvolve.Pulse.Extensibility**](https://www.nuget.org/packages/NetEvolve.Pulse.Extensibility/) - Core contracts and abstractions used by the mediator
+- [**NetEvolve.Pulse.SourceGeneration**](https://www.nuget.org/packages/NetEvolve.Pulse.SourceGeneration/) - Source generator for compile-time handler registration
+- [**NetEvolve.Pulse.AspNetCore**](https://www.nuget.org/packages/NetEvolve.Pulse.AspNetCore/) - ASP.NET Core Minimal API, SignalR and inspector endpoint integration
+- [**NetEvolve.Pulse.AspNetCore.Grpc**](https://www.nuget.org/packages/NetEvolve.Pulse.AspNetCore.Grpc/) - gRPC server-streaming integration for stream queries
+- [**NetEvolve.Pulse.FluentValidation**](https://www.nuget.org/packages/NetEvolve.Pulse.FluentValidation/) - FluentValidation pipeline integration
+- [**NetEvolve.Pulse.HttpCorrelation**](https://www.nuget.org/packages/NetEvolve.Pulse.HttpCorrelation/) - HTTP correlation ID propagation
+- [**NetEvolve.Pulse.Polly**](https://www.nuget.org/packages/NetEvolve.Pulse.Polly/) - Polly v8 resilience policies integration
 - [**NetEvolve.Pulse.EntityFramework**](https://www.nuget.org/packages/NetEvolve.Pulse.EntityFramework/) - Entity Framework Core persistence for the outbox pattern
 - [**NetEvolve.Pulse.SqlServer**](https://www.nuget.org/packages/NetEvolve.Pulse.SqlServer/) - SQL Server ADO.NET persistence for the outbox pattern
-- [**NetEvolve.Pulse.Polly**](https://www.nuget.org/packages/NetEvolve.Pulse.Polly/) - Polly v8 resilience policies integration
+- [**NetEvolve.Pulse.PostgreSql**](https://www.nuget.org/packages/NetEvolve.Pulse.PostgreSql/) - PostgreSQL ADO.NET persistence for the outbox pattern
+- [**NetEvolve.Pulse.MySql**](https://www.nuget.org/packages/NetEvolve.Pulse.MySql/) - MySQL ADO.NET persistence for the outbox pattern
+- [**NetEvolve.Pulse.SQLite**](https://www.nuget.org/packages/NetEvolve.Pulse.SQLite/) - SQLite embedded persistence for the outbox pattern
+- [**NetEvolve.Pulse.MongoDB**](https://www.nuget.org/packages/NetEvolve.Pulse.MongoDB/) - MongoDB persistence for the outbox pattern
+- [**NetEvolve.Pulse.CosmosDb**](https://www.nuget.org/packages/NetEvolve.Pulse.CosmosDb/) - Azure Cosmos DB persistence for the outbox pattern
+- [**NetEvolve.Pulse.Redis**](https://www.nuget.org/packages/NetEvolve.Pulse.Redis/) - Redis idempotency store and Redis Streams outbox transport
+- [**NetEvolve.Pulse.AzureQueueStorage**](https://www.nuget.org/packages/NetEvolve.Pulse.AzureQueueStorage/) - Azure Queue Storage transport for the outbox pattern
+- [**NetEvolve.Pulse.AzureServiceBus**](https://www.nuget.org/packages/NetEvolve.Pulse.AzureServiceBus/) - Azure Service Bus transport for the outbox pattern
+- [**NetEvolve.Pulse.Dapr**](https://www.nuget.org/packages/NetEvolve.Pulse.Dapr/) - Dapr pub/sub transport for the outbox pattern
+- [**NetEvolve.Pulse.Kafka**](https://www.nuget.org/packages/NetEvolve.Pulse.Kafka/) - Apache Kafka transport for the outbox pattern
+- [**NetEvolve.Pulse.RabbitMQ**](https://www.nuget.org/packages/NetEvolve.Pulse.RabbitMQ/) - RabbitMQ transport for the outbox pattern
 
 ## Documentation
 

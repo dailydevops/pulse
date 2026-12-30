@@ -1,6 +1,38 @@
 # NetEvolve.Pulse.MySql
 
+[![NuGet Version](https://img.shields.io/nuget/v/NetEvolve.Pulse.MySql.svg)](https://www.nuget.org/packages/NetEvolve.Pulse.MySql/)
+[![NuGet Downloads](https://img.shields.io/nuget/dt/NetEvolve.Pulse.MySql.svg)](https://www.nuget.org/packages/NetEvolve.Pulse.MySql/)
+[![License](https://img.shields.io/github/license/dailydevops/pulse.svg)](https://github.com/dailydevops/pulse/blob/main/LICENSE)
+
 MySQL persistence provider for the [Pulse](https://github.com/dailydevops/pulse) outbox and idempotency patterns using plain ADO.NET.
+
+## Features
+
+- **Outbox pattern**: `MySqlOutboxRepository` with `SELECT … FOR UPDATE SKIP LOCKED` for safe concurrent polling
+- **Dead-letter management**: `MySqlOutboxManagement` for inspection, replay, and statistics via `IOutboxManagement`
+- **Idempotency store**: `MySqlIdempotencyKeyRepository` for at-most-once command processing
+- **Plain ADO.NET**: No ORM overhead, direct MySQL access via `MySql.Data`
+- **Schema interchangeability**: Encoding compatible with the `NetEvolve.Pulse.EntityFramework` MySQL provider
+
+## Installation
+
+### NuGet Package Manager
+
+```powershell
+Install-Package NetEvolve.Pulse.MySql
+```
+
+### .NET CLI
+
+```bash
+dotnet add package NetEvolve.Pulse.MySql
+```
+
+### PackageReference
+
+```xml
+<PackageReference Include="NetEvolve.Pulse.MySql" />
+```
 
 ## Overview
 
@@ -10,10 +42,6 @@ MySQL persistence provider for the [Pulse](https://github.com/dailydevops/pulse)
 - **`MySqlOutboxManagement`** — Implements `IOutboxManagement` for dead-letter inspection, replay, and statistics.
 - **`MySqlIdempotencyKeyRepository`** — Implements `IIdempotencyKeyRepository` for at-most-once command processing.
 
-## Requirements
-
-- **MySQL 8.0 or later** — Required for `SELECT … FOR UPDATE SKIP LOCKED` support (concurrent polling safety).
-- **`MySql.Data`** — Oracle MySQL Connector/NET.
 
 ## Getting Started
 
@@ -90,3 +118,41 @@ This encoding is interchangeable with the `NetEvolve.Pulse.EntityFramework` MySQ
 ## Notes
 
 MySQL does not use schema namespaces in the same way as SQL Server or PostgreSQL. The `OutboxOptions.Schema` and `IdempotencyKeyOptions.Schema` properties are **not used**; tables are always created in the active database specified by the connection string.
+
+## Requirements
+
+- .NET 8.0, .NET 9.0, or .NET 10.0
+- **MySQL 8.0 or later** — Required for `SELECT … FOR UPDATE SKIP LOCKED` support (concurrent polling safety)
+- **`MySql.Data`** — Oracle MySQL Connector/NET
+
+## Related Packages
+
+- [**NetEvolve.Pulse**](https://www.nuget.org/packages/NetEvolve.Pulse/) - Core mediator and outbox abstractions
+- [**NetEvolve.Pulse.Extensibility**](https://www.nuget.org/packages/NetEvolve.Pulse.Extensibility/) - Core contracts and abstractions
+- [**NetEvolve.Pulse.EntityFramework**](https://www.nuget.org/packages/NetEvolve.Pulse.EntityFramework/) - Entity Framework Core persistence for the outbox pattern
+- [**NetEvolve.Pulse.SqlServer**](https://www.nuget.org/packages/NetEvolve.Pulse.SqlServer/) - SQL Server ADO.NET persistence for the outbox pattern
+- [**NetEvolve.Pulse.PostgreSql**](https://www.nuget.org/packages/NetEvolve.Pulse.PostgreSql/) - PostgreSQL ADO.NET persistence for the outbox pattern
+- [**NetEvolve.Pulse.SQLite**](https://www.nuget.org/packages/NetEvolve.Pulse.SQLite/) - SQLite embedded persistence for the outbox pattern
+
+## Documentation
+
+For complete documentation, please visit the [official documentation](https://github.com/dailydevops/pulse/blob/main/README.md).
+
+## Contributing
+
+Contributions are welcome! Please read the [Contributing Guidelines](https://github.com/dailydevops/pulse/blob/main/CONTRIBUTING.md) before submitting a pull request.
+
+## Support
+
+- **Issues**: Report bugs or request features on [GitHub Issues](https://github.com/dailydevops/pulse/issues)
+- **Documentation**: Read the full documentation at [https://github.com/dailydevops/pulse](https://github.com/dailydevops/pulse)
+
+## License
+
+This project is licensed under the MIT License - see the [LICENSE](https://github.com/dailydevops/pulse/blob/main/LICENSE) file for details.
+
+---
+
+> [!NOTE]
+> **Made with ❤️ by the NetEvolve Team**
+> Visit us at [https://daily-devops.net](https://daily-devops.net) for more information about our services and solutions.
