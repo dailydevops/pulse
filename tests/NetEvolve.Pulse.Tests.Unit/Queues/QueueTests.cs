@@ -404,7 +404,11 @@ public sealed class QueueTests
         await host.StartAsync(cancellationToken);
         await host.Recorder.WaitForAsync(1, cancellationToken);
 
-        await host.StopAsync(new CancellationToken(true));
+        // Not through the helper, which observes the token itself.
+        foreach (var service in host.Services.GetServices<IHostedService>())
+        {
+            await service.StopAsync(new CancellationToken(true));
+        }
 
         _ = await Assert.That(host.Log.Messages).Contains($"Discarded 2 item(s) of the queue of {typeof(Job)}.");
         _ = await Assert.ThrowsAsync<InvalidOperationException>(() =>
