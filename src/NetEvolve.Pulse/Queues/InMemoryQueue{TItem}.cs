@@ -11,15 +11,12 @@ using NetEvolve.Pulse.Extensibility.Queues;
 /// </summary>
 internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedService, IDisposable
 {
-    private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromHours(1);
-
     // Upper bound of one timer; Task.Delay rejects very long delays.
     private static readonly TimeSpan MaxTimer = TimeSpan.FromDays(1);
 
     private readonly QueueOptions<TItem> _options;
-    private readonly Func<IServiceProvider, TItem, CancellationToken, Task> _consume;
+    private readonly QueueExecutor<TItem> _executor;
     private readonly IServiceProvider _services;
-    private readonly IServiceScopeFactory _scopeFactory;
     protected readonly TimeProvider _timeProvider;
     private readonly ILogger _logger;
 
@@ -55,8 +52,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
     {
         _services = services;
         _options = options;
-        _consume = consume;
-        _scopeFactory = services.GetRequiredService<IServiceScopeFactory>();
+        _executor = new QueueExecutor<TItem>(services, options, consume);
         _timeProvider = services.GetRequiredService<TimeProvider>();
         _logger = services.GetRequiredService<ILogger<QueueProcessor<TItem>>>();
     }
@@ -286,32 +282,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        for (var attempt = 0; ; attempt++)
-        {
-            try
-            {
-                await AttemptAsync(item, cancellationToken).ConfigureAwait(false);
-                break;
-            }
-#pragma warning disable CA1031 // Any consumer failure is retried or reported.
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-#pragma warning restore CA1031
-            {
-                if (attempt >= _options.MaxRetryCount)
-                {
-                    await ReportAsync(item, ex, cancellationToken).ConfigureAwait(false);
-                    break;
-                }
-
-                LogRetry(_logger, ex, typeof(TItem), attempt + 1, _options.MaxRetryCount);
-
-                var factor = Math.Pow(2, attempt);
-                var delay = TimeSpan.FromTicks(
-                    (long)Math.Min(_options.RetryBaseDelay.Ticks * factor, MaxRetryDelay.Ticks)
-                );
-                await Task.Delay(delay, _timeProvider, cancellationToken).ConfigureAwait(false);
-            }
-        }
+        _ = await _executor.ExecuteAsync(item, cancellationToken).ConfigureAwait(false);
 
         // Not reached on cancellation, so that StopAsync counts this item as lost.
         _inFlight = 0;
@@ -329,54 +300,6 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
         // Never throw from here: cancellation ends the worker loop by its condition.
         _ = await Task.WhenAny(Task.Delay(TimeSpan.FromSeconds(1), _timeProvider, cancellationToken))
             .ConfigureAwait(false);
-    }
-
-    private async Task AttemptAsync(TItem item, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var scope = _scopeFactory.CreateAsyncScope();
-        await using (scope.ConfigureAwait(false))
-        {
-            var provider = scope.ServiceProvider;
-            Func<TItem, CancellationToken, Task> pipeline = (current, token) => _consume(provider, current, token);
-
-            // Wrap from last to first, so that the first registered interceptor is the outermost one.
-            foreach (var interceptor in provider.GetServices<IQueueInterceptor<TItem>>().Reverse())
-            {
-                var next = pipeline;
-                pipeline = (current, token) => interceptor.HandleAsync(current, next, token);
-            }
-
-            await pipeline(item, cancellationToken).ConfigureAwait(false);
-        }
-    }
-
-    private async Task ReportAsync(TItem item, Exception exception, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        LogFailed(_logger, exception, typeof(TItem));
-
-        if (_options.OnFailed is not { } onFailed)
-        {
-            return;
-        }
-
-        try
-        {
-            var scope = _scopeFactory.CreateAsyncScope();
-            await using (scope.ConfigureAwait(false))
-            {
-                await onFailed(scope.ServiceProvider, item, exception, cancellationToken).ConfigureAwait(false);
-            }
-        }
-#pragma warning disable CA1031 // A faulty callback must not stop the queue.
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-#pragma warning restore CA1031
-        {
-            LogCallbackFailed(_logger, ex, typeof(TItem));
-        }
     }
 
     // The number of pending items, including delayed ones. Called while the queue is locked.
@@ -451,7 +374,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
         changed.SetResult();
     }
 
-    protected static void Validate(QueueEnqueueOptions? options)
+    protected internal static void Validate(QueueEnqueueOptions? options)
     {
         if (options is { Delay: not null, DueAt: not null })
         {
@@ -475,28 +398,10 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
     protected static InvalidOperationException Stopping() => new($"The queue of '{typeof(TItem)}' is shutting down.");
 
     // Limits a duration to what a single timer accepts.
-    protected static TimeSpan Cap(TimeSpan duration) =>
+    protected internal static TimeSpan Cap(TimeSpan duration) =>
         TimeSpan.FromTicks(Math.Clamp(duration.Ticks, 0, MaxTimer.Ticks));
 
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-    [LoggerMessage(
-        Level = LogLevel.Warning,
-        Message = "Attempt for a queue of {ItemType} failed, retry {Retry} of {MaxRetryCount}."
-    )]
-    private static partial void LogRetry(
-        ILogger logger,
-        Exception exception,
-        Type itemType,
-        int retry,
-        int maxRetryCount
-    );
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Giving up on an item of the queue of {ItemType}.")]
-    private static partial void LogFailed(ILogger logger, Exception exception, Type itemType);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "The failure callback of the queue of {ItemType} failed.")]
-    private static partial void LogCallbackFailed(ILogger logger, Exception exception, Type itemType);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The processor of the queue of {ItemType} failed.")]
     private static partial void LogWorkerFailed(ILogger logger, Exception exception, Type itemType);

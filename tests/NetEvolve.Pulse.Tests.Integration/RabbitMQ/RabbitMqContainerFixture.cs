@@ -21,6 +21,23 @@ public sealed class RabbitMqContainerFixture : IAsyncDisposable, IAsyncInitializ
     /// </summary>
     public string ConnectionString => _container.GetConnectionString();
 
+    /// <summary>
+    /// Stops and starts the broker inside the container, which closes all connections and keeps the data.
+    /// </summary>
+    public async Task RestartBrokerAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        foreach (var command in new[] { "stop_app", "start_app" })
+        {
+            var result = await _container.ExecAsync(["rabbitmqctl", command], cancellationToken).ConfigureAwait(false);
+            if (result.ExitCode != 0)
+            {
+                throw new InvalidOperationException($"rabbitmqctl {command} failed: {result.Stderr}");
+            }
+        }
+    }
+
     /// <inheritdoc />
     public ValueTask DisposeAsync() => _container.DisposeIgnoringDockerErrorsAsync();
 

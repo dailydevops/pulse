@@ -70,6 +70,7 @@ NetEvolve Pulse delivers a high-performance CQRS mediator with an interceptor-en
 - **Stream queries** via `IStreamQueryHandler<TQuery, TResponse>` and `StreamQueryAsync`, exposed over HTTP with `MapStreamQuery`, over SignalR with `MapStreamQueryHub`, and over gRPC with `MapStreamQueryGrpc`
 - **Outbox pattern** with background processor for reliable event delivery via `AddOutbox()`
 - **In-process queues** via `IQueueHandler<TItem>` with FIFO, LIFO, delayed and deduplicating processing (see [In-Process Queues](src/NetEvolve.Pulse/README.md#in-process-queues))
+- **Broker queues**: the same `IQueueHandler<TItem>` on RabbitMQ, across processes and restarts (see [Broker Queues](src/NetEvolve.Pulse/README.md#broker-queues) for the disciplines per provider)
 - **Inspector endpoints** for operations: `MapOutboxInspector`, `MapAuditInspector`, and `MapCommandDeadLetterInspector` expose outbox messages, the audit trail, and command dead letters
 - **Audit trail, command dead letter store, and idempotency** to record handled messages, keep failed commands for replay, and enforce at-most-once command execution through persistence providers
 - **NativeAOT and trimming compatibility** for the core mediator pipeline, verified on every pull request (see [NativeAOT and Trimming](src/NetEvolve.Pulse/README.md#nativeaot-and-trimming))
