@@ -1,7 +1,7 @@
 namespace NetEvolve.Pulse.Queues;
 
 /// <summary>
-/// Base class of the processing side of a queue. It owns the worker loop (delays, batching, retries and shutdown);
+/// Base class of the processing side of a queue. It owns the worker loop (delays, retries and shutdown);
 /// a subclass only decides which eligible item is next.
 /// </summary>
 /// <typeparam name="TItem">The type of the queued items.</typeparam>
@@ -22,14 +22,14 @@ public abstract class QueueProcessor<TItem>
         {
             try
             {
-                var batch = await queue.NextAsync(this, cancellationToken).ConfigureAwait(false);
+                var (found, item) = await queue.NextAsync(this, cancellationToken).ConfigureAwait(false);
 
-                if (batch is null)
+                if (!found)
                 {
                     return;
                 }
 
-                await queue.ProcessAsync(batch, cancellationToken).ConfigureAwait(false);
+                await queue.ProcessAsync(item, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

@@ -373,22 +373,6 @@ await queue.EnqueueAsync(mail, new QueueEnqueueOptions { DueAt = tomorrow }, can
 config.AddQueue<Mail, MailConsumer>(o => o.DeduplicationKey = mail => mail.Recipient);
 ```
 
-**Batching**: implement `IQueueBatchConsumer<TItem>`. Items are handed over when `BatchSize` is reached or the oldest eligible item has waited `BatchMaxWait`.
-
-```csharp
-public sealed class MailBatchConsumer : IQueueBatchConsumer<Mail>
-{
-    public Task ConsumeAsync(IReadOnlyList<Mail> items, CancellationToken cancellationToken = default) =>
-        Task.CompletedTask;
-}
-
-config.AddBatchQueue<Mail, MailBatchConsumer>(o =>
-{
-    o.BatchSize = 50;
-    o.BatchMaxWait = TimeSpan.FromSeconds(2);
-});
-```
-
 The options can be combined. Rate limiting is not supported yet.
 
 #### Capacity, Failures and Shutdown
@@ -397,7 +381,7 @@ The options can be combined. Rate limiting is not supported yet.
 | --- | --- | --- |
 | `Capacity` | unbounded | Maximum number of pending items, including delayed ones. |
 | `FullMode` | `Wait` | Full queue: wait, `Reject` with `QueueFullException`, or `DropOldest`. A consumer that waits on its own full queue deadlocks. |
-| `MaxRetryCount` / `RetryBaseDelay` | 3 / 1 s | Retries with exponential backoff. The queue waits meanwhile, which keeps the order. A batch is retried as a whole. |
+| `MaxRetryCount` / `RetryBaseDelay` | 3 / 1 s | Retries with exponential backoff. The queue waits meanwhile, which keeps the order. |
 | `OnFailed` | none | Called per item after the last retry. Without it the item is logged and discarded. |
 | `ShutdownDrainTimeout` | 5 s | On shutdown new items are rejected, eligible ones are still processed up to this time, then processing is canceled. |
 
@@ -415,7 +399,7 @@ public sealed class UrgentFirstProcessor : QueueProcessor<Mail>
 }
 ```
 
-`IQueueInterceptor<TItem>` wraps every attempt, separately from the mediator interceptors. It always receives a list, with one element for queues without batching. Register it in the service collection; the first registration is the outermost one. Under NativeAOT, register closed types for value-type items.
+`IQueueInterceptor<TItem>` wraps every attempt, separately from the mediator interceptors. It receives the item of the attempt and may pass another one to the handler. Register it in the service collection; the first registration is the outermost one. Under NativeAOT, register closed types for value-type items.
 
 ```csharp
 services.AddScoped<IQueueInterceptor<Mail>, MailTracingInterceptor>();

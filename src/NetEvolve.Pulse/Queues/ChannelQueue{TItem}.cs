@@ -4,24 +4,28 @@ using System.Threading.Channels;
 using NetEvolve.Pulse.Extensibility.Queues;
 
 /// <summary>
-/// The store of a plain FIFO queue: immediate items pass through a <see cref="Channel{T}"/> without a lock or an
-/// allocation per item. Delayed items wait in the sorted sets of the base class; once due, they are merged by the
-/// order of enqueuing.
+/// The store of a FIFO queue: eligible items pass through a <see cref="Channel{T}"/>. A channel cannot order by
+/// due time, so delayed items wait in the sorted sets of the base class and are merged by the order of enqueuing
+/// once due. Without capacity and deduplication immediate items need neither a lock nor an allocation per item.
 /// </summary>
 internal sealed class ChannelQueue<TItem> : InMemoryQueue<TItem>
 {
     // Not restricted to a single reader, because only then the channel supports peeking.
     private readonly Channel<Envelope> _channel = Channel.CreateUnbounded<Envelope>();
 
+    // Capacity and deduplication need bookkeeping: every change then happens under the lock.
+    private readonly bool _tracked;
+    private int _pending;
+
     public ChannelQueue(
         IServiceProvider services,
         QueueOptions<TItem> options,
-        Func<IServiceProvider, IReadOnlyList<TItem>, CancellationToken, Task> consume
+        Func<IServiceProvider, TItem, CancellationToken, Task> consume
     )
-        : base(services, options, consume) { }
+        : base(services, options, consume) =>
+        _tracked = options.Capacity is not null || options.DeduplicationKey is not null;
 
     /// <inheritdoc />
-    // Async only so that failures are reported through the task, as by the base class; it never suspends.
     public override async Task EnqueueAsync(
         TItem item,
         QueueEnqueueOptions? options = null,
@@ -30,24 +34,69 @@ internal sealed class ChannelQueue<TItem> : InMemoryQueue<TItem>
     {
         ArgumentNullException.ThrowIfNull(item);
         cancellationToken.ThrowIfCancellationRequested();
+
+        if (_tracked)
+        {
+            await base.EnqueueAsync(item, options, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         Validate(options);
 
         if (options is null || !TryDelay(item, options))
         {
-            var envelope = new Envelope(item, Interlocked.Increment(ref _sequence), IsWakeUp: false);
-
             // The channel is completed when the queue stops, so writing is the check for that. The stop flag
             // of the base class is set a moment later and must not be asked here, or the item would get lost.
-            if (!_channel.Writer.TryWrite(envelope))
-            {
-                throw Stopping();
-            }
+            Write(new Envelope(item, Interlocked.Increment(ref _sequence), Key: null));
         }
-
-        await Task.CompletedTask.ConfigureAwait(false);
     }
 
-    internal override async ValueTask<IReadOnlyList<TItem>?> NextAsync(
+    protected override int PendingCount => _pending;
+
+    protected override void Add(TItem item, DateTimeOffset due, DateTimeOffset now, string? key)
+    {
+        var sequence = Interlocked.Increment(ref _sequence);
+
+        if (due > now)
+        {
+            _ = _delayed.Add(new QueuedItem<TItem>(item, due, sequence, key));
+            // Lets the sleeping worker rearm its timer.
+            _ = _channel.Writer.TryWrite(Envelope.WakeUp);
+        }
+        else
+        {
+            Write(new Envelope(item, sequence, key));
+        }
+
+        Reserve(key);
+        _pending++;
+    }
+
+    protected override void DropOldest()
+    {
+        var sorted = Oldest();
+        var woken = SkipWakeUps();
+
+        if (_channel.Reader.TryPeek(out var head) && (sorted is null || head.Sequence < sorted.Sequence))
+        {
+            _ = _channel.Reader.TryRead(out _);
+            Dropped(head.Key);
+        }
+        else
+        {
+            Drop(sorted!);
+        }
+
+        // The worker may not have seen the wake-up yet.
+        if (woken)
+        {
+            _ = _channel.Writer.TryWrite(Envelope.WakeUp);
+        }
+
+        _pending--;
+    }
+
+    internal override async ValueTask<(bool Found, TItem Item)> NextAsync(
         QueueProcessor<TItem> processor,
         CancellationToken cancellationToken
     )
@@ -55,55 +104,34 @@ internal sealed class ChannelQueue<TItem> : InMemoryQueue<TItem>
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var reader = _channel.Reader;
 
-            QueuedItem<TItem>? late;
             DateTimeOffset? wake;
-            bool closed;
 
-            // Only the worker and delayed producers take this lock; immediate producers never do.
+            // Only the worker and producers that need bookkeeping or a delay take this lock.
             lock (_lock)
             {
-                closed = _stopping;
                 Promote(_timeProvider.GetUtcNow());
-                late = _ready.Min;
-                wake = _delayed.Count > 0 ? _delayed.Min!.DueAt : null;
-            }
+                var late = _ready.Min;
+                _ = SkipWakeUps();
 
-            var found = reader.TryPeek(out var head);
-
-            if (found && head.IsWakeUp)
-            {
-                _ = reader.TryRead(out _);
-                continue;
-            }
-
-            if (found && (late is null || head.Sequence < late.Sequence))
-            {
-                // Fails only if a shutdown has discarded the items meanwhile.
-                if (reader.TryRead(out head))
+                if (_channel.Reader.TryPeek(out var head) && (late is null || head.Sequence < late.Sequence))
                 {
-                    _inFlight = 1;
-                    return [head.Item!];
+                    _ = _channel.Reader.TryRead(out _);
+                    return Take(head.Item!, head.Key);
                 }
 
-                continue;
-            }
-
-            if (late is not null)
-            {
-                lock (_lock)
+                if (late is not null)
                 {
                     _ = _ready.Remove(late);
-                    _inFlight = 1;
+                    return Take(late.Item, late.Key);
                 }
 
-                return [late.Item];
-            }
+                if (_stopping)
+                {
+                    return (false, default!);
+                }
 
-            if (closed)
-            {
-                return null;
+                wake = _delayed.Count > 0 ? _delayed.Min!.DueAt : null;
             }
 
             await WaitAsync(wake, cancellationToken).ConfigureAwait(false);
@@ -112,10 +140,13 @@ internal sealed class ChannelQueue<TItem> : InMemoryQueue<TItem>
 
     protected override int CloseIntake()
     {
-        // Complete first: once the worker sees the queue closed, no item can arrive anymore.
-        _ = _channel.Writer.TryComplete();
+        // Locked, so that the channel cannot be completed in the middle of a producer's bookkeeping.
+        lock (_lock)
+        {
+            _ = _channel.Writer.TryComplete();
 
-        return base.CloseIntake();
+            return base.CloseIntake();
+        }
     }
 
     protected override int ClearPending()
@@ -128,6 +159,43 @@ internal sealed class ChannelQueue<TItem> : InMemoryQueue<TItem>
         }
 
         return pending;
+    }
+
+    // Called while the queue is locked.
+    private (bool Found, TItem Item) Take(TItem item, string? key)
+    {
+        _inFlight = 1;
+
+        if (_tracked)
+        {
+            Release(key);
+            _pending--;
+            // Releases producers that wait for room.
+            Signal();
+        }
+
+        return (true, item);
+    }
+
+    // Removes the wake-ups in front of the oldest item of the channel; true if there were any.
+    private bool SkipWakeUps()
+    {
+        var skipped = false;
+
+        while (_channel.Reader.TryPeek(out var head) && head.IsWakeUp)
+        {
+            skipped = _channel.Reader.TryRead(out _);
+        }
+
+        return skipped;
+    }
+
+    private void Write(Envelope envelope)
+    {
+        if (!_channel.Writer.TryWrite(envelope))
+        {
+            throw Stopping();
+        }
     }
 
     // Stores the item with the delayed ones if it is not yet due.
@@ -143,13 +211,10 @@ internal sealed class ChannelQueue<TItem> : InMemoryQueue<TItem>
             }
 
             ThrowIfStopping();
-            _ = _delayed.Add(new QueuedItem<TItem>(item, due, Interlocked.Increment(ref _sequence), key: null));
+            Add(item, due, now, key: null);
+
+            return true;
         }
-
-        // Lets the sleeping worker rearm its timer.
-        _ = _channel.Writer.TryWrite(new Envelope(default, 0, IsWakeUp: true));
-
-        return true;
     }
 
     private async Task WaitAsync(DateTimeOffset? wake, CancellationToken cancellationToken)
@@ -171,5 +236,11 @@ internal sealed class ChannelQueue<TItem> : InMemoryQueue<TItem>
         cancellationToken.ThrowIfCancellationRequested();
     }
 
-    private readonly record struct Envelope(TItem? Item, long Sequence, bool IsWakeUp);
+    // The sequence of items starts at one; zero marks a wake-up.
+    private readonly record struct Envelope(TItem? Item, long Sequence, string? Key)
+    {
+        public static Envelope WakeUp => default;
+
+        public bool IsWakeUp => Sequence == 0;
+    }
 }

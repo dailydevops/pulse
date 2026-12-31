@@ -8,15 +8,13 @@ using NetEvolve.Pulse.Extensibility.Queues;
 /// Options of one queue. The values are validated when the queue is registered.
 /// </summary>
 /// <typeparam name="TItem">The type of the queued items.</typeparam>
-public class QueueOptions<TItem>
+public sealed class QueueOptions<TItem>
 {
     internal Func<IServiceProvider, QueueProcessor<TItem>> ProcessorFactory { get; private set; } =
         static _ => new FifoQueueProcessor<TItem>();
 
-    private bool _fifo = true;
-
-    // The default configuration needs neither an ordered store nor a lock per item, see ChannelQueue.
-    internal virtual bool IsPlainFifo => _fifo && Capacity is null && DeduplicationKey is null;
+    // FIFO queues need no sorted store, see ChannelQueue.
+    internal bool IsFifo { get; private set; } = true;
 
     /// <summary>
     /// Gets or sets the maximum number of pending items, including delayed ones, or <see langword="null"/> (default)
@@ -63,7 +61,7 @@ public class QueueOptions<TItem>
     public QueueOptions<TItem> UseFifo()
     {
         ProcessorFactory = static _ => new FifoQueueProcessor<TItem>();
-        _fifo = true;
+        IsFifo = true;
         return this;
     }
 
@@ -72,7 +70,7 @@ public class QueueOptions<TItem>
     public QueueOptions<TItem> UseLifo()
     {
         ProcessorFactory = static _ => new LifoQueueProcessor<TItem>();
-        _fifo = false;
+        IsFifo = false;
         return this;
     }
 
@@ -88,11 +86,11 @@ public class QueueOptions<TItem>
         where TProcessor : QueueProcessor<TItem>
     {
         ProcessorFactory = static provider => ActivatorUtilities.GetServiceOrCreateInstance<TProcessor>(provider);
-        _fifo = false;
+        IsFifo = typeof(TProcessor) == typeof(FifoQueueProcessor<TItem>);
         return this;
     }
 
-    internal virtual void Validate()
+    internal void Validate()
     {
         if (Capacity is { } capacity)
         {

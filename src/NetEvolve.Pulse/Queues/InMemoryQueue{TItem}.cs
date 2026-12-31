@@ -7,7 +7,7 @@ using NetEvolve.Pulse.Extensibility.Queues;
 
 /// <summary>
 /// Items of one queue, and the hosted service that runs its <see cref="QueueProcessor{TItem}"/>.
-/// <see cref="ChannelQueue{TItem}"/> replaces the pending items store for plain FIFO queues.
+/// <see cref="ChannelQueue{TItem}"/> replaces the pending items store for FIFO queues.
 /// </summary>
 internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedService, IDisposable
 {
@@ -17,9 +17,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
     private static readonly TimeSpan MaxTimer = TimeSpan.FromDays(1);
 
     private readonly QueueOptions<TItem> _options;
-    private readonly int _batchSize;
-    private readonly TimeSpan _batchMaxWait;
-    private readonly Func<IServiceProvider, IReadOnlyList<TItem>, CancellationToken, Task> _consume;
+    private readonly Func<IServiceProvider, TItem, CancellationToken, Task> _consume;
     private readonly IServiceProvider _services;
     private readonly IServiceScopeFactory _scopeFactory;
     protected readonly TimeProvider _timeProvider;
@@ -52,15 +50,12 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
     public InMemoryQueue(
         IServiceProvider services,
         QueueOptions<TItem> options,
-        Func<IServiceProvider, IReadOnlyList<TItem>, CancellationToken, Task> consume
+        Func<IServiceProvider, TItem, CancellationToken, Task> consume
     )
     {
         _services = services;
         _options = options;
         _consume = consume;
-        (_batchSize, _batchMaxWait) = options is BatchQueueOptions<TItem> batch
-            ? (batch.BatchSize, batch.BatchMaxWait)
-            : (1, TimeSpan.Zero);
         _scopeFactory = services.GetRequiredService<IServiceScopeFactory>();
         _timeProvider = services.GetRequiredService<TimeProvider>();
         _logger = services.GetRequiredService<ILogger<QueueProcessor<TItem>>>();
@@ -97,7 +92,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
                 var now = _timeProvider.GetUtcNow();
                 var due = delay is { } wait ? now + wait : options?.DueAt ?? now;
 
-                if (_options.Capacity is not { } capacity || _ready.Count + _delayed.Count < capacity)
+                if (_options.Capacity is not { } capacity || PendingCount < capacity)
                 {
                     Add(item, due, now, key);
                     return;
@@ -223,8 +218,8 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
         _abort.Dispose();
     }
 
-    // Waits for the next batch; null means that the queue has been stopped and nothing is left.
-    internal virtual async ValueTask<IReadOnlyList<TItem>?> NextAsync(
+    // Waits for the next item; Found is false if the queue has been stopped and nothing is left.
+    internal virtual async ValueTask<(bool Found, TItem Item)> NextAsync(
         QueueProcessor<TItem> processor,
         CancellationToken cancellationToken
     )
@@ -233,75 +228,38 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var (batch, wake, changed, completed) = TryTake(processor);
+            DateTimeOffset? wake;
+            TaskCompletionSource changed;
 
-            if (completed || batch is not null)
+            lock (_lock)
             {
-                return batch;
-            }
+                Promote(_timeProvider.GetUtcNow());
 
-            await WaitAsync(changed, wake, cancellationToken).ConfigureAwait(false);
-        }
-    }
-
-    private (List<TItem>? Batch, DateTimeOffset? Wake, TaskCompletionSource Changed, bool Completed) TryTake(
-        QueueProcessor<TItem> processor
-    )
-    {
-        lock (_lock)
-        {
-            var now = _timeProvider.GetUtcNow();
-            Promote(now);
-
-            var wake = _delayed.Count > 0 ? _delayed.Min!.DueAt : (DateTimeOffset?)null;
-
-            if (_ready.Count == 0)
-            {
-                return (null, wake, _changed, _stopping);
-            }
-
-            if (!_stopping && _ready.Count < _batchSize)
-            {
-                var remaining = _batchMaxWait - (now - _ready.Min(x => x.DueAt));
-                if (remaining > TimeSpan.Zero)
+                if (_ready.Count > 0)
                 {
-                    var deadline = now + Cap(remaining);
-                    return (null, wake < deadline ? wake : deadline, _changed, false);
-                }
-            }
-
-            var taken = new List<QueuedItem<TItem>>(Math.Min(_batchSize, _ready.Count));
-            var eligible = new EligibleItemCollection<TItem>(_ready);
-            try
-            {
-                while (taken.Count < _batchSize && _ready.Count > 0)
-                {
-                    var next = processor.SelectNext(eligible);
+                    var next = processor.SelectNext(new EligibleItemCollection<TItem>(_ready));
                     if (!_ready.Remove(next))
                     {
                         throw new InvalidOperationException("SelectNext must return one of the eligible items.");
                     }
 
-                    taken.Add(next);
+                    Release(next.Key);
+                    _inFlight = 1;
+                    Signal();
+
+                    return (true, next.Item);
                 }
-            }
-            catch
-            {
-                _ready.UnionWith(taken);
-                throw;
-            }
 
-            var batch = new List<TItem>(taken.Count);
-            foreach (var entry in taken)
-            {
-                Release(entry);
-                batch.Add(entry.Item);
+                if (_stopping)
+                {
+                    return (false, default!);
+                }
+
+                wake = _delayed.Count > 0 ? _delayed.Min!.DueAt : null;
+                changed = _changed;
             }
 
-            _inFlight = batch.Count;
-            Signal();
-
-            return (batch, null, _changed, false);
+            await WaitAsync(changed, wake, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -324,7 +282,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
         cancellationToken.ThrowIfCancellationRequested();
     }
 
-    internal async Task ProcessAsync(IReadOnlyList<TItem> batch, CancellationToken cancellationToken)
+    internal async Task ProcessAsync(TItem item, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -332,7 +290,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
         {
             try
             {
-                await AttemptAsync(batch, cancellationToken).ConfigureAwait(false);
+                await AttemptAsync(item, cancellationToken).ConfigureAwait(false);
                 break;
             }
 #pragma warning disable CA1031 // Any consumer failure is retried or reported.
@@ -341,7 +299,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
             {
                 if (attempt >= _options.MaxRetryCount)
                 {
-                    await ReportAsync(batch, ex, cancellationToken).ConfigureAwait(false);
+                    await ReportAsync(item, ex, cancellationToken).ConfigureAwait(false);
                     break;
                 }
 
@@ -355,7 +313,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
             }
         }
 
-        // Not reached on cancellation, so that StopAsync counts these items as lost.
+        // Not reached on cancellation, so that StopAsync counts this item as lost.
         _inFlight = 0;
     }
 
@@ -373,7 +331,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
             .ConfigureAwait(false);
     }
 
-    private async Task AttemptAsync(IReadOnlyList<TItem> batch, CancellationToken cancellationToken)
+    private async Task AttemptAsync(TItem item, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -381,84 +339,98 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
         await using (scope.ConfigureAwait(false))
         {
             var provider = scope.ServiceProvider;
-            Func<IReadOnlyList<TItem>, CancellationToken, Task> pipeline = (items, token) =>
-                _consume(provider, items, token);
+            Func<TItem, CancellationToken, Task> pipeline = (current, token) => _consume(provider, current, token);
 
             // Wrap from last to first, so that the first registered interceptor is the outermost one.
             foreach (var interceptor in provider.GetServices<IQueueInterceptor<TItem>>().Reverse())
             {
                 var next = pipeline;
-                pipeline = (items, token) => interceptor.HandleAsync(items, next, token);
+                pipeline = (current, token) => interceptor.HandleAsync(current, next, token);
             }
 
-            await pipeline(batch, cancellationToken).ConfigureAwait(false);
+            await pipeline(item, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private async Task ReportAsync(IReadOnlyList<TItem> batch, Exception exception, CancellationToken cancellationToken)
+    private async Task ReportAsync(TItem item, Exception exception, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        LogFailed(_logger, exception, batch.Count, typeof(TItem));
+        LogFailed(_logger, exception, typeof(TItem));
 
         if (_options.OnFailed is not { } onFailed)
         {
             return;
         }
 
-        foreach (var item in batch)
+        try
         {
-            try
+            var scope = _scopeFactory.CreateAsyncScope();
+            await using (scope.ConfigureAwait(false))
             {
-                var scope = _scopeFactory.CreateAsyncScope();
-                await using (scope.ConfigureAwait(false))
-                {
-                    await onFailed(scope.ServiceProvider, item, exception, cancellationToken).ConfigureAwait(false);
-                }
+                await onFailed(scope.ServiceProvider, item, exception, cancellationToken).ConfigureAwait(false);
             }
-#pragma warning disable CA1031 // A faulty callback must not stop the queue or skip the remaining items.
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        }
+#pragma warning disable CA1031 // A faulty callback must not stop the queue.
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
 #pragma warning restore CA1031
-            {
-                LogCallbackFailed(_logger, ex, typeof(TItem));
-            }
+        {
+            LogCallbackFailed(_logger, ex, typeof(TItem));
         }
     }
 
-    private void Add(TItem item, DateTimeOffset due, DateTimeOffset now, string? key)
+    // The number of pending items, including delayed ones. Called while the queue is locked.
+    protected virtual int PendingCount => _ready.Count + _delayed.Count;
+
+    // Called while the queue is locked.
+    protected virtual void Add(TItem item, DateTimeOffset due, DateTimeOffset now, string? key)
     {
         var entry = new QueuedItem<TItem>(item, due > now ? due : now, _sequence++, key);
 
         _ = (due > now ? _delayed : _ready).Add(entry);
+        Reserve(key);
+        Signal();
+    }
 
+    // Discards the pending item that was enqueued first. Called while the queue is locked.
+    protected virtual void DropOldest() => Drop(Oldest()!);
+
+    // ponytail: linear scan of the delayed items; keep a third set by sequence if that shows up in profiles.
+    protected QueuedItem<TItem>? Oldest()
+    {
+        var oldest = _ready.Min;
+        var oldestDelayed = _delayed.MinBy(x => x.Sequence);
+
+        return oldest is null || (oldestDelayed is not null && oldestDelayed.Sequence < oldest.Sequence)
+            ? oldestDelayed
+            : oldest;
+    }
+
+    protected void Drop(QueuedItem<TItem> victim)
+    {
+        _ = _ready.Remove(victim) || _delayed.Remove(victim);
+        Dropped(victim.Key);
+    }
+
+    protected void Dropped(string? key)
+    {
+        Release(key);
+        LogDropped(_logger, typeof(TItem));
+    }
+
+    protected void Reserve(string? key)
+    {
         if (key is not null)
         {
             _ = _keys.Add(key);
         }
-
-        Signal();
     }
 
-    private void DropOldest()
+    protected void Release(string? key)
     {
-        // ponytail: linear scan of the delayed items; keep a third set by sequence if that shows up in profiles.
-        var oldest = _ready.Min;
-        var oldestDelayed = _delayed.MinBy(x => x.Sequence);
-        var victim =
-            oldest is null || (oldestDelayed is not null && oldestDelayed.Sequence < oldest.Sequence)
-                ? oldestDelayed!
-                : oldest;
-
-        _ = _ready.Remove(victim) || _delayed.Remove(victim);
-        Release(victim);
-        LogDropped(_logger, typeof(TItem));
-    }
-
-    private void Release(QueuedItem<TItem> entry)
-    {
-        if (entry.Key is not null)
+        if (key is not null)
         {
-            _ = _keys.Remove(entry.Key);
+            _ = _keys.Remove(key);
         }
     }
 
@@ -472,7 +444,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
         }
     }
 
-    private void Signal()
+    protected void Signal()
     {
         var changed = _changed;
         _changed = NewSignal();
@@ -520,8 +492,8 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
         int maxRetryCount
     );
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Giving up on {Count} item(s) of the queue of {ItemType}.")]
-    private static partial void LogFailed(ILogger logger, Exception exception, int count, Type itemType);
+    [LoggerMessage(Level = LogLevel.Error, Message = "Giving up on an item of the queue of {ItemType}.")]
+    private static partial void LogFailed(ILogger logger, Exception exception, Type itemType);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The failure callback of the queue of {ItemType} failed.")]
     private static partial void LogCallbackFailed(ILogger logger, Exception exception, Type itemType);

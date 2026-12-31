@@ -47,13 +47,16 @@ public sealed class QueueCapacityTests
     }
 
     [Test]
-    public async Task Full_DelayedItemsCountTowardsTheCapacity(CancellationToken cancellationToken)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Full_DelayedItemsCountTowardsTheCapacity(bool sorted, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         await using var host = TestHost.Create(c =>
             c.AddQueue<Job, Consumer>(o =>
             {
+                Order(o, sorted);
                 o.Capacity = 1;
                 o.FullMode = QueueFullMode.Reject;
             })
@@ -66,13 +69,16 @@ public sealed class QueueCapacityTests
     }
 
     [Test]
-    public async Task Full_DuplicateIsIgnoredInsteadOfRejected(CancellationToken cancellationToken)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Full_DuplicateIsIgnoredInsteadOfRejected(bool sorted, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         await using var host = TestHost.Create(c =>
             c.AddQueue<Job, Consumer>(o =>
             {
+                Order(o, sorted);
                 o.Capacity = 1;
                 o.FullMode = QueueFullMode.Reject;
                 o.DeduplicationKey = _ => "same";
@@ -86,13 +92,19 @@ public sealed class QueueCapacityTests
     }
 
     [Test]
-    public async Task Full_WithDropOldest_DiscardsOldestItemAndFreesItsKey(CancellationToken cancellationToken)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Full_WithDropOldest_DiscardsOldestItemAndFreesItsKey(
+        bool sorted,
+        CancellationToken cancellationToken
+    )
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         await using var host = TestHost.Create(c =>
             c.AddQueue<Job, Consumer>(o =>
             {
+                Order(o, sorted);
                 o.Capacity = 2;
                 o.FullMode = QueueFullMode.DropOldest;
                 o.DeduplicationKey = j => $"{j.Id}";
@@ -112,13 +124,19 @@ public sealed class QueueCapacityTests
     }
 
     [Test]
-    public async Task Full_WithDropOldest_DropsADelayedItemIfItIsTheOldest(CancellationToken cancellationToken)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Full_WithDropOldest_DropsADelayedItemIfItIsTheOldest(
+        bool sorted,
+        CancellationToken cancellationToken
+    )
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         await using var host = TestHost.Create(c =>
             c.AddQueue<Job, Consumer>(o =>
             {
+                Order(o, sorted);
                 o.Capacity = 2;
                 o.FullMode = QueueFullMode.DropOldest;
             })
@@ -133,7 +151,10 @@ public sealed class QueueCapacityTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task Full_WithDropOldest_KeepsADelayedItemThatIsNewerThanTheReadyOne(
+        bool sorted,
         CancellationToken cancellationToken
     )
     {
@@ -142,6 +163,7 @@ public sealed class QueueCapacityTests
         await using var host = TestHost.Create(c =>
             c.AddQueue<Job, Consumer>(o =>
             {
+                Order(o, sorted);
                 o.Capacity = 2;
                 o.FullMode = QueueFullMode.DropOldest;
             })
@@ -157,13 +179,19 @@ public sealed class QueueCapacityTests
     }
 
     [Test]
-    public async Task Full_WithDropOldest_DropsTheOldestOfOnlyDelayedItems(CancellationToken cancellationToken)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Full_WithDropOldest_DropsTheOldestOfOnlyDelayedItems(
+        bool sorted,
+        CancellationToken cancellationToken
+    )
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         await using var host = TestHost.Create(c =>
             c.AddQueue<Job, Consumer>(o =>
             {
+                Order(o, sorted);
                 o.Capacity = 2;
                 o.FullMode = QueueFullMode.DropOldest;
             })
@@ -202,11 +230,19 @@ public sealed class QueueCapacityTests
     }
 
     [Test]
-    public async Task Full_WithWait_BlocksProducerUntilThereIsRoom(CancellationToken cancellationToken)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Full_WithWait_BlocksProducerUntilThereIsRoom(bool sorted, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>(o => o.Capacity = 1));
+        await using var host = TestHost.Create(c =>
+            c.AddQueue<Job, Consumer>(o =>
+            {
+                o.Capacity = 1;
+                Order(o, sorted);
+            })
+        );
         await host.EnqueueAsync([1], cancellationToken);
 
         var blocked = host.Queue.EnqueueAsync(new Job(2), cancellationToken: cancellationToken);
@@ -263,6 +299,31 @@ public sealed class QueueCapacityTests
     }
 
     [Test]
+    public async Task Full_WithDropOldest_DropsTheOldestBehindAPendingWakeUp(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var host = TestHost.Create(c =>
+            c.AddQueue<Job, Consumer>(o =>
+            {
+                o.Capacity = 2;
+                o.FullMode = QueueFullMode.DropOldest;
+            })
+        );
+        // The delayed item leaves a wake-up in front of item 2 in the channel.
+        await host.EnqueueDelayedAsync(1, TimeSpan.FromSeconds(10), cancellationToken);
+        await host.EnqueueAsync([2], cancellationToken);
+        await host.EnqueueDelayedAsync(3, TimeSpan.FromSeconds(10), cancellationToken);
+        await host.EnqueueAsync([4], cancellationToken);
+        host.Time.Advance(TimeSpan.FromSeconds(10));
+        await host.StartAsync(cancellationToken);
+        await host.Recorder.WaitForAsync(2, cancellationToken);
+        await host.StopAsync(cancellationToken);
+
+        _ = await Assert.That(host.Recorder.Ids).IsEqualTo("3,4");
+    }
+
+    [Test]
     public async Task QueueFullException_ProvidesTheStandardConstructors(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -274,5 +335,13 @@ public sealed class QueueCapacityTests
         var wrapped = new QueueFullException("custom", cause);
         _ = await Assert.That(wrapped.InnerException).IsSameReferenceAs(cause);
         _ = await Assert.That(wrapped).IsAssignableTo<InvalidOperationException>();
+    }
+
+    private static void Order(QueueOptions<Job> options, bool sorted)
+    {
+        if (sorted)
+        {
+            _ = options.UseProcessor<OldestFirstProcessor>();
+        }
     }
 }
