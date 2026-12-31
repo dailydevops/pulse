@@ -6,6 +6,8 @@ using Azure;
 using Azure.Storage.Queues;
 using Azure.Storage.Queues.Models;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NetEvolve.Extensions.TUnit;
 using NetEvolve.Pulse.Extensibility.Queues;
@@ -26,9 +28,20 @@ public sealed class AzureQueueStorageQueueTests
 
     private FakeQueue Queue => _service.Queue("jobs");
 
-    private FakeQueue Poison => _service.Queue("jobs-poison");
+    private FakeQueue DeadLetter => _service.Queue("jobs-dead-letter");
 
     private sealed record Job(int Id);
+
+    private sealed class JobConsumer(ConcurrentQueue<int> consumed) : IQueueConsumer<Job>
+    {
+        public Task ConsumeAsync(Job item, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            consumed.Enqueue(item.Id);
+            return Task.CompletedTask;
+        }
+    }
 
     [Test]
     public async Task UseAzureQueueStorage_Registers_the_queue(CancellationToken cancellationToken)
@@ -64,7 +77,7 @@ public sealed class AzureQueueStorageQueueTests
     [Arguments("jobs-")]
     [Arguments("my--jobs")]
     [Arguments("jobs\n")]
-    [Arguments("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcde")]
+    [Arguments("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz")]
     public async Task UseAzureQueueStorage_Invalid_queue_name_throws(
         string queueName,
         CancellationToken cancellationToken
@@ -78,7 +91,7 @@ public sealed class AzureQueueStorageQueueTests
     [Test]
     [Arguments("abc")]
     [Arguments("my-jobs-2")]
-    [Arguments("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcd")]
+    [Arguments("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxy")]
     public async Task UseAzureQueueStorage_Valid_queue_name_succeeds(
         string queueName,
         CancellationToken cancellationToken
@@ -122,6 +135,137 @@ public sealed class AzureQueueStorageQueueTests
     }
 
     [Test]
+    [Arguments(0)]
+    [Arguments(-1)]
+    public async Task UseAzureQueueStorage_Delivery_limit_below_one_throws(
+        int maxDeliveryCount,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        _ = await Assert
+            .That(() =>
+                Register(b =>
+                {
+                    b.QueueName = "jobs";
+                    b.MaxDeliveryCount = maxDeliveryCount;
+                })
+            )
+            .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    public async Task Delivery_limit_is_ten_by_default(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var limit = 0;
+        Register(b =>
+        {
+            b.QueueName = "jobs";
+            limit = b.MaxDeliveryCount;
+        });
+
+        _ = await Assert.That(limit).IsEqualTo(10);
+    }
+
+    [Test]
+    public async Task ReceiveAsync_Message_within_the_delivery_limit_is_delivered(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var broker = Create(maxDeliveryCount: 3);
+        await using var receiver = await broker.CreateReceiverAsync(cancellationToken);
+        Queue.Deliver("1", dequeueCount: 3);
+
+        var message = await receiver.ReceiveAsync(cancellationToken);
+
+        _ = await Assert.That(Encoding.UTF8.GetString(message.Body.Span)).IsEqualTo("1");
+        _ = await Assert.That(DeadLetter.Sent).IsEmpty();
+    }
+
+    [Test]
+    public async Task ReceiveAsync_Message_beyond_the_delivery_limit_is_dead_lettered(
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var broker = Create(maxDeliveryCount: 3);
+        await using var receiver = await broker.CreateReceiverAsync(cancellationToken);
+        Queue.Deliver("1", dequeueCount: 4);
+        Queue.Deliver("2");
+
+        var message = await receiver.ReceiveAsync(cancellationToken);
+
+        _ = await Assert.That(Encoding.UTF8.GetString(message.Body.Span)).IsEqualTo("2");
+        _ = await Assert.That(DeadLetter.Sent.Single()).IsEqualTo(("MQ==", (TimeSpan?)null, (TimeSpan?)NeverExpires));
+        _ = await Assert.That(Queue.Entries).IsEqualTo("delete:1:pop0");
+    }
+
+    [Test]
+    public async Task ReceiveAsync_Keeps_the_message_if_dead_lettering_fails(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        DeadLetter.SendFailure = new RequestFailedException(404, "missing");
+        await using var broker = Create(maxDeliveryCount: 1);
+        await using var receiver = await broker.CreateReceiverAsync(cancellationToken);
+        Queue.Deliver("1", dequeueCount: 2);
+
+        _ = await Assert
+            .That(async () => await receiver.ReceiveAsync(cancellationToken))
+            .Throws<RequestFailedException>();
+        _ = await Assert.That(Queue.Entries).IsEqualTo("");
+    }
+
+    [Test]
+    public async Task Message_beyond_the_configured_limit_reaches_neither_consumer_nor_OnFailed(
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var consumed = new ConcurrentQueue<int>();
+        var failed = 0;
+        var services = new ServiceCollection();
+        _ = services
+            .AddLogging()
+            .AddSingleton<QueueServiceClient>(_service)
+            .AddSingleton(consumed)
+            .AddPulse(x =>
+                x.AddQueue<Job, JobConsumer>(o =>
+                {
+                    _ = o.UseAzureQueueStorage(b =>
+                    {
+                        b.QueueName = "jobs";
+                        b.MaxDeliveryCount = 2;
+                    });
+                    o.OnFailed = (_, _, _, _) =>
+                    {
+                        _ = Interlocked.Increment(ref failed);
+                        return Task.CompletedTask;
+                    };
+                })
+            );
+        await using var provider = services.BuildServiceProvider(validateScopes: true);
+        Queue.Deliver("""{"Id":1}""", dequeueCount: 3);
+        Queue.Deliver("""{"Id":2}""", dequeueCount: 2);
+
+        foreach (var service in provider.GetServices<IHostedService>())
+        {
+            await service.StartAsync(cancellationToken);
+        }
+
+        await AdvanceUntilAsync(() => !consumed.IsEmpty, cancellationToken);
+
+        _ = await Assert.That(string.Join(',', consumed)).IsEqualTo("2");
+        _ = await Assert.That(failed).IsEqualTo(0);
+        _ = await Assert.That(DeadLetter.Sent.Count).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task InitializeAsync_Checks_both_queues(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -131,12 +275,12 @@ public sealed class AzureQueueStorageQueueTests
         await broker.InitializeAsync(cancellationToken);
 
         _ = await Assert.That(Queue.Peeks).IsEqualTo(1);
-        _ = await Assert.That(Poison.Peeks).IsEqualTo(1);
+        _ = await Assert.That(DeadLetter.Peeks).IsEqualTo(1);
     }
 
     [Test]
     [Arguments("jobs")]
-    [Arguments("jobs-poison")]
+    [Arguments("jobs-dead-letter")]
     public async Task InitializeAsync_Missing_queue_throws(string missing, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -161,7 +305,7 @@ public sealed class AzureQueueStorageQueueTests
 
         await broker.InitializeAsync(cancellationToken);
 
-        _ = await Assert.That(Poison.Peeks).IsEqualTo(1);
+        _ = await Assert.That(DeadLetter.Peeks).IsEqualTo(1);
     }
 
     [Test]
@@ -288,7 +432,7 @@ public sealed class AzureQueueStorageQueueTests
         await receiver.DeadLetterAsync(message, cancellationToken);
 
         _ = await Assert.That(message.Body.Length).IsEqualTo(0);
-        _ = await Assert.That(Poison.Sent.Single().Text).IsEqualTo("not base64!");
+        _ = await Assert.That(DeadLetter.Sent.Single().Text).IsEqualTo("not base64!");
     }
 
     [Test]
@@ -320,7 +464,7 @@ public sealed class AzureQueueStorageQueueTests
     }
 
     [Test]
-    public async Task DeadLetterAsync_Moves_the_message_to_the_poison_queue(CancellationToken cancellationToken)
+    public async Task DeadLetterAsync_Moves_the_message_to_the_dead_letter_queue(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -330,7 +474,7 @@ public sealed class AzureQueueStorageQueueTests
 
         await receiver.DeadLetterAsync(await receiver.ReceiveAsync(cancellationToken), cancellationToken);
 
-        _ = await Assert.That(Poison.Sent.Single()).IsEqualTo(("MQ==", (TimeSpan?)null, (TimeSpan?)NeverExpires));
+        _ = await Assert.That(DeadLetter.Sent.Single()).IsEqualTo(("MQ==", (TimeSpan?)null, (TimeSpan?)NeverExpires));
         _ = await Assert.That(Queue.Entries).IsEqualTo("delete:1:pop0");
     }
 
@@ -428,10 +572,11 @@ public sealed class AzureQueueStorageQueueTests
         _ = await Assert.That(() => pending.WaitAsync(cancellationToken)).Throws<OperationCanceledException>();
     }
 
-    private static void Register(Action<QueueBrokerOptions> configure) =>
+    private static void Register(Action<AzureQueueStorageQueueOptions> configure) =>
         new ServiceCollection().AddPulse(x => x.AddQueue<Job>(o => o.UseAzureQueueStorage(configure)));
 
-    private AzureQueueStorageQueueBroker Create() => new(_service, "jobs", _time);
+    private AzureQueueStorageQueueBroker Create(int maxDeliveryCount = 10) =>
+        new(_service, "jobs", maxDeliveryCount, NullLogger<AzureQueueStorageQueueBroker>.Instance, _time);
 
     private static string Decode(string text) => Encoding.UTF8.GetString(Convert.FromBase64String(text));
 
@@ -477,6 +622,8 @@ public sealed class AzureQueueStorageQueueTests
 
         public Exception? ReceiveFailure { get; set; }
 
+        public Exception? SendFailure { get; set; }
+
         public int Peeks { get; private set; }
 
         public int Receives { get; private set; }
@@ -487,12 +634,13 @@ public sealed class AzureQueueStorageQueueTests
 
         public string Entries => string.Join(',', _entries);
 
-        public void Deliver(string body) => DeliverRaw(Convert.ToBase64String(Encoding.UTF8.GetBytes(body)));
+        public void Deliver(string body, long dequeueCount = 1) =>
+            DeliverRaw(Convert.ToBase64String(Encoding.UTF8.GetBytes(body)), dequeueCount);
 
-        public void DeliverRaw(string text)
+        public void DeliverRaw(string text, long dequeueCount = 1)
         {
             var id = $"{Interlocked.Increment(ref _delivered)}";
-            _messages.Enqueue(QueuesModelFactory.QueueMessage(id, "pop0", new BinaryData(text), 1));
+            _messages.Enqueue(QueuesModelFactory.QueueMessage(id, "pop0", new BinaryData(text), dequeueCount));
         }
 
         public override Task<Response<PeekedMessage[]>> PeekMessagesAsync(
@@ -516,6 +664,11 @@ public sealed class AzureQueueStorageQueueTests
         )
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            if (SendFailure is { } failure)
+            {
+                return Task.FromException<Response<SendReceipt>>(failure);
+            }
 
             Sent.Add((messageText, visibilityTimeout, timeToLive));
             return Respond<SendReceipt>(null!);

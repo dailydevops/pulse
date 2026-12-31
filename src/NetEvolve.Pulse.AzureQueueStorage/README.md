@@ -112,26 +112,30 @@ services.AddSingleton(new QueueServiceClient(new Uri("https://myaccount.queue.co
 services.AddPulse(config => config.AddQueue<Mail>(o => o.UseAzureQueueStorage(b => b.QueueName = "mails")));
 
 // Consumer
-services.AddPulse(config => config.AddQueue<Mail, MailConsumer>(o => o.UseAzureQueueStorage(b => b.QueueName = "mails")));
+services.AddPulse(config => config.AddQueue<Mail, MailConsumer>(o => o.UseAzureQueueStorage(b =>
+{
+    b.QueueName = "mails";
+    b.MaxDeliveryCount = 5; // Default: 10
+})));
 ```
 
 `QueueServiceClient` comes from the DI container. The `Pulse:Transports:AzureQueueStorage` options apply to the outbox transport only. If an Azurite version rejects the API version of the client, set an older one with `QueueClientOptions.ServiceVersion`.
 
 ### Queue Names and Provisioning
 
-`QueueName` is required, because the default name, the full type name, is not valid on Azure Queue Storage. It has 3 to 56 lowercase letters, digits and single hyphens, and starts and ends with a letter or digit. An invalid name fails when the queue is registered; Pulse never rewrites it.
+`QueueName` is required, because the default name, the full type name, is not valid on Azure Queue Storage. It has 3 to 51 lowercase letters, digits and single hyphens, and starts and ends with a letter or digit. An invalid name fails when the queue is registered; Pulse never rewrites it.
 
 Pulse never creates queues. Create both of them before the application starts:
 
 | Queue | Purpose |
 | --- | --- |
 | `{name}` | The items. |
-| `{name}-poison` | Failed and unreadable items. |
+| `{name}-dead-letter` | Failed and unreadable items, and items beyond the delivery limit. |
 
 | Application | Least privileged role, assigned per queue |
 | --- | --- |
 | Producer | `Storage Queue Data Message Sender` on `{name}` |
-| Consumer | `Storage Queue Data Message Processor` on `{name}`, `Storage Queue Data Message Sender` on `{name}-poison` |
+| Consumer | `Storage Queue Data Message Processor` on `{name}`, `Storage Queue Data Message Sender` on `{name}-dead-letter` |
 
 At startup, Pulse peeks both queues and fails if one is missing. An application that may not read messages, such as a producer, skips the check, so a missing queue fails on the first operation.
 
@@ -140,7 +144,8 @@ At startup, Pulse peeks both queues and fails if one is missing. An application 
 - Delivery is at least once and the order is best effort. `StrictOrder` is not supported.
 - A consumer receives one item at a time and keeps it invisible while it works on it. After a crash, the item becomes visible again within 30 seconds.
 - An empty queue is polled with a pause that grows from 100 milliseconds to one second. Every poll is a billed storage transaction.
-- Azure Queue Storage has no delivery limit: an item whose consumer never returns, for example because it crashes the process, is delivered again and again.
+- An item is delivered at most `MaxDeliveryCount` times, 10 by default. When it comes back once more, for example because it keeps crashing the process, it moves to `{name}-dead-letter` with a warning in the log. The consumer and `OnFailed` are not called.
+- Every delivery counts against `MaxDeliveryCount`, including an item that is returned on shutdown. An item that is in progress during that many shutdowns or crashes is dead-lettered without having failed.
 - Delayed items are messages with an initial visibility timeout, at most 7 days.
 - Items never expire.
 - Items are serialized with `IPayloadSerializer` and Base64-encoded, so keep a serialized item within 48 KB. Keep the `MessageEncoding` of the client the same in all applications of a queue.

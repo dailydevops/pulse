@@ -2,10 +2,11 @@ namespace NetEvolve.Pulse.Internals;
 
 using Azure;
 using Azure.Storage.Queues;
+using Microsoft.Extensions.Logging;
 using NetEvolve.Pulse.Queues;
 
 /// <summary>
-/// One queue and its poison queue on Azure Queue Storage, both provisioned outside of Pulse.
+/// One queue and its dead-letter queue on Azure Queue Storage, both provisioned outside of Pulse.
 /// </summary>
 internal sealed class AzureQueueStorageQueueBroker : IQueueBroker
 {
@@ -16,14 +17,24 @@ internal sealed class AzureQueueStorageQueueBroker : IQueueBroker
 
     private readonly string _queueName;
     private readonly QueueClient _queue;
-    private readonly QueueClient _poison;
+    private readonly QueueClient _deadLetter;
+    private readonly int _maxDeliveryCount;
+    private readonly ILogger<AzureQueueStorageQueueBroker> _logger;
     private readonly TimeProvider _timeProvider;
 
-    public AzureQueueStorageQueueBroker(QueueServiceClient client, string queueName, TimeProvider timeProvider)
+    public AzureQueueStorageQueueBroker(
+        QueueServiceClient client,
+        string queueName,
+        int maxDeliveryCount,
+        ILogger<AzureQueueStorageQueueBroker> logger,
+        TimeProvider timeProvider
+    )
     {
         _queueName = queueName;
         _queue = client.GetQueueClient(queueName);
-        _poison = client.GetQueueClient($"{queueName}-poison");
+        _deadLetter = client.GetQueueClient($"{queueName}-dead-letter");
+        _maxDeliveryCount = maxDeliveryCount;
+        _logger = logger;
         _timeProvider = timeProvider;
     }
 
@@ -34,7 +45,7 @@ internal sealed class AzureQueueStorageQueueBroker : IQueueBroker
         cancellationToken.ThrowIfCancellationRequested();
 
         await VerifyAsync(_queue, _queueName, cancellationToken).ConfigureAwait(false);
-        await VerifyAsync(_poison, $"{_queueName}-poison", cancellationToken).ConfigureAwait(false);
+        await VerifyAsync(_deadLetter, $"{_queueName}-dead-letter", cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -70,7 +81,16 @@ internal sealed class AzureQueueStorageQueueBroker : IQueueBroker
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        return Task.FromResult<IQueueReceiver>(new AzureQueueStorageQueueReceiver(_queue, _poison, _timeProvider));
+        return Task.FromResult<IQueueReceiver>(
+            new AzureQueueStorageQueueReceiver(
+                _queueName,
+                _queue,
+                _deadLetter,
+                _maxDeliveryCount,
+                _logger,
+                _timeProvider
+            )
+        );
     }
 
     /// <inheritdoc />

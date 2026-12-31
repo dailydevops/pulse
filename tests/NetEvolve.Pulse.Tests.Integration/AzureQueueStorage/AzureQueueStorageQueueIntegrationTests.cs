@@ -25,7 +25,7 @@ public sealed class AzureQueueStorageQueueIntegrationTests(AzuriteContainerFixtu
 
     private QueueClient Queue => CreateClient().GetQueueClient(_queue);
 
-    private QueueClient Poison => CreateClient().GetQueueClient($"{_queue}-poison");
+    private QueueClient DeadLetter => CreateClient().GetQueueClient($"{_queue}-dead-letter");
 
     // Azurite does not know the latest API version of the client yet.
     private QueueServiceClient CreateClient() =>
@@ -73,7 +73,7 @@ public sealed class AzureQueueStorageQueueIntegrationTests(AzuriteContainerFixtu
     }
 
     [Test]
-    public async Task Failed_item_is_moved_to_the_poison_queue(CancellationToken cancellationToken)
+    public async Task Failed_item_is_moved_to_the_dead_letter_queue(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -94,9 +94,52 @@ public sealed class AzureQueueStorageQueueIntegrationTests(AzuriteContainerFixtu
 
         await failed.Task.WaitAsync(cancellationToken);
         await AssertEmptiedAsync(cancellationToken);
-        var dead = (await Poison.ReceiveMessageAsync(cancellationToken: cancellationToken)).Value;
+        var dead = (await DeadLetter.ReceiveMessageAsync(cancellationToken: cancellationToken)).Value;
         var body = Encoding.UTF8.GetString(Convert.FromBase64String(dead.Body.ToString()));
         _ = await Assert.That(body).IsEqualTo("""{"Id":7}""");
+    }
+
+    [Test]
+    public async Task Item_beyond_the_delivery_limit_is_moved_without_calling_the_consumer(
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await CreateQueuesAsync(cancellationToken);
+        await using var producer = await StartProducerAsync(cancellationToken);
+        await EnqueueAsync(producer, cancellationToken, 1);
+        var started = new Sink { Handle = static token => Task.Delay(Timeout.Infinite, token) };
+        await using (
+            var first = await StartConsumerAsync(started, cancellationToken, o => o.ShutdownDrainTimeout = default)
+        )
+        {
+            _ = await started.TakeAsync(1, cancellationToken);
+            await first.StopAsync(cancellationToken);
+        }
+
+        // The return on shutdown counts, so this is the second delivery.
+        var sink = new Sink();
+        var failed = false;
+        await using var second = await StartConsumerAsync(
+            sink,
+            cancellationToken,
+            o =>
+                o.OnFailed = (_, _, _, _) =>
+                {
+                    failed = true;
+                    return Task.CompletedTask;
+                },
+            maxDeliveryCount: 1
+        );
+
+        await AssertEmptiedAsync(cancellationToken);
+
+        var dead = (await DeadLetter.ReceiveMessageAsync(cancellationToken: cancellationToken)).Value;
+        var body = Encoding.UTF8.GetString(Convert.FromBase64String(dead.Body.ToString()));
+        _ = await Assert.That(body).IsEqualTo("""{"Id":1}""");
+        _ = await Assert.That(sink.Count).IsEqualTo(0);
+        _ = await Assert.That(failed).IsFalse();
     }
 
     [Test]
@@ -152,11 +195,11 @@ public sealed class AzureQueueStorageQueueIntegrationTests(AzuriteContainerFixtu
             .Throws<InvalidOperationException>();
 
         _ = await Assert.That((await Queue.ExistsAsync(cancellationToken)).Value).IsFalse();
-        _ = await Assert.That((await Poison.ExistsAsync(cancellationToken)).Value).IsFalse();
+        _ = await Assert.That((await DeadLetter.ExistsAsync(cancellationToken)).Value).IsFalse();
     }
 
     [Test]
-    public async Task Missing_poison_queue_fails_at_startup_and_is_not_created(CancellationToken cancellationToken)
+    public async Task Missing_dead_letter_queue_fails_at_startup_and_is_not_created(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -166,7 +209,7 @@ public sealed class AzureQueueStorageQueueIntegrationTests(AzuriteContainerFixtu
             .That(async () => (await StartConsumerAsync(new Sink(), cancellationToken)).Queue)
             .Throws<InvalidOperationException>();
 
-        _ = await Assert.That((await Poison.ExistsAsync(cancellationToken)).Value).IsFalse();
+        _ = await Assert.That((await DeadLetter.ExistsAsync(cancellationToken)).Value).IsFalse();
     }
 
     private async Task CreateQueuesAsync(CancellationToken cancellationToken)
@@ -174,7 +217,7 @@ public sealed class AzureQueueStorageQueueIntegrationTests(AzuriteContainerFixtu
         cancellationToken.ThrowIfCancellationRequested();
 
         _ = await Queue.CreateAsync(cancellationToken: cancellationToken);
-        _ = await Poison.CreateAsync(cancellationToken: cancellationToken);
+        _ = await DeadLetter.CreateAsync(cancellationToken: cancellationToken);
     }
 
     // Also counts invisible messages.
@@ -191,7 +234,8 @@ public sealed class AzureQueueStorageQueueIntegrationTests(AzuriteContainerFixtu
     private Task<Application> StartConsumerAsync(
         Sink sink,
         CancellationToken cancellationToken,
-        Action<QueueOptions<QueueJob>>? configure = null
+        Action<QueueOptions<QueueJob>>? configure = null,
+        int maxDeliveryCount = 10
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -200,7 +244,11 @@ public sealed class AzureQueueStorageQueueIntegrationTests(AzuriteContainerFixtu
             x =>
                 x.AddQueue<QueueJob, JobConsumer>(o =>
                 {
-                    _ = o.UseAzureQueueStorage(b => b.QueueName = _queue);
+                    _ = o.UseAzureQueueStorage(b =>
+                    {
+                        b.QueueName = _queue;
+                        b.MaxDeliveryCount = maxDeliveryCount;
+                    });
                     configure?.Invoke(o);
                 }),
             sink,

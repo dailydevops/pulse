@@ -430,13 +430,13 @@ The queue name defaults to the full type name of the item; set `QueueName` to ov
 
 An unsupported option fails when the queue is registered; a RabbitMQ version that is too old for `UseDelay` fails at startup. A delayed item without `UseDelay` throws `NotSupportedException`.
 
-Pulse declares RabbitMQ queues itself. Azure Service Bus queues are provisioned by your infrastructure, see [Queues on Azure Service Bus](https://github.com/dailydevops/pulse/blob/main/src/NetEvolve.Pulse.AzureServiceBus/README.md#queues) for the required settings. Azure Queue Storage queues, including `{name}-poison`, are provisioned by your infrastructure too and need an explicit `QueueName`, see [Queues on Azure Queue Storage](https://github.com/dailydevops/pulse/blob/main/src/NetEvolve.Pulse.AzureQueueStorage/README.md#queues).
+Pulse declares RabbitMQ queues itself. Azure Service Bus queues are provisioned by your infrastructure, see [Queues on Azure Service Bus](https://github.com/dailydevops/pulse/blob/main/src/NetEvolve.Pulse.AzureServiceBus/README.md#queues) for the required settings. Azure Queue Storage queues, including `{name}-dead-letter`, are provisioned by your infrastructure too and need an explicit `QueueName`, see [Queues on Azure Queue Storage](https://github.com/dailydevops/pulse/blob/main/src/NetEvolve.Pulse.AzureQueueStorage/README.md#queues).
 
 Broker queues differ from in-process queues in these points:
 
 * Delivery is at least once. A consumer must tolerate an item that it sees again.
 * By default, the instances of an application compete for the items, and the order is best effort.
-* An item that still fails after all retries, or that cannot be deserialized, moves to the dead-letter queue of the broker. `OnFailed` is called for failed items.
+* An item that still fails after all retries, or that cannot be deserialized, moves to the dead-letter queue of the broker. `OnFailed` is called for failed items. An item beyond the delivery limit of the broker moves there without reaching the consumer or `OnFailed`; returns on shutdown count towards that limit.
 * On shutdown, the running attempt gets `ShutdownDrainTimeout`; everything that is not consumed goes back to the broker.
 * Retries happen while the broker waits for the acknowledgement, so keep their total time below the acknowledgement timeout of the broker.
 

@@ -3,12 +3,13 @@ namespace NetEvolve.Pulse.Internals;
 using Azure;
 using Azure.Storage.Queues;
 using Azure.Storage.Queues.Models;
+using Microsoft.Extensions.Logging;
 using NetEvolve.Pulse.Queues;
 
 /// <summary>
 /// Polls one message at a time and keeps the unsettled message invisible to other consumers.
 /// </summary>
-internal sealed class AzureQueueStorageQueueReceiver : IQueueReceiver
+internal sealed partial class AzureQueueStorageQueueReceiver : IQueueReceiver
 {
     // How long a message stays invisible after the last renewal, for example after a crash.
     private static readonly TimeSpan VisibilityTimeout = TimeSpan.FromSeconds(30);
@@ -17,8 +18,11 @@ internal sealed class AzureQueueStorageQueueReceiver : IQueueReceiver
     private static readonly TimeSpan MinimumPollDelay = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan MaximumPollDelay = TimeSpan.FromSeconds(1);
 
+    private readonly string _queueName;
     private readonly QueueClient _queue;
-    private readonly QueueClient _poison;
+    private readonly QueueClient _deadLetter;
+    private readonly int _maxDeliveryCount;
+    private readonly ILogger _logger;
     private readonly TimeProvider _timeProvider;
 
     // The queue holds at most one message unsettled.
@@ -31,10 +35,20 @@ internal sealed class AzureQueueStorageQueueReceiver : IQueueReceiver
     private Task<Delivery>? _pending;
     private int _disposed;
 
-    public AzureQueueStorageQueueReceiver(QueueClient queue, QueueClient poison, TimeProvider timeProvider)
+    public AzureQueueStorageQueueReceiver(
+        string queueName,
+        QueueClient queue,
+        QueueClient deadLetter,
+        int maxDeliveryCount,
+        ILogger logger,
+        TimeProvider timeProvider
+    )
     {
+        _queueName = queueName;
         _queue = queue;
-        _poison = poison;
+        _deadLetter = deadLetter;
+        _maxDeliveryCount = maxDeliveryCount;
+        _logger = logger;
         _timeProvider = timeProvider;
     }
 
@@ -76,22 +90,8 @@ internal sealed class AzureQueueStorageQueueReceiver : IQueueReceiver
         );
 
     /// <inheritdoc />
-    /// <remarks>Sends before it deletes, so that a failure in between duplicates the item instead of losing it.</remarks>
     public ValueTask DeadLetterAsync(QueueBrokerMessage message, CancellationToken cancellationToken = default) =>
-        SettleAsync((Delivery)message, async x =>
-        {
-            _ = await _poison
-                .SendMessageAsync(
-                    x.Message.Body.ToString(),
-                    null,
-                    AzureQueueStorageQueueBroker.NeverExpires,
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
-            _ = await _queue
-                .DeleteMessageAsync(x.Message.MessageId, x.PopReceipt, cancellationToken)
-                .ConfigureAwait(false);
-        });
+        SettleAsync((Delivery)message, x => MoveToDeadLetterAsync(x.Message, x.PopReceipt, cancellationToken));
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
@@ -135,6 +135,14 @@ internal sealed class AzureQueueStorageQueueReceiver : IQueueReceiver
                 .ConfigureAwait(false);
             if (message is not null)
             {
+                // The service has no delivery limit, so a message that crashes the consumer would come back forever.
+                if (message.DequeueCount > _maxDeliveryCount)
+                {
+                    LogDeliveryLimitExceeded(_logger, message.MessageId, _queueName, message.DequeueCount);
+                    await MoveToDeadLetterAsync(message, message.PopReceipt, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
                 var delivery = new Delivery(message);
                 _unsettled = delivery;
                 delivery.Renewal = KeepInvisibleAsync(delivery, delivery.Settled.Token);
@@ -144,6 +152,26 @@ internal sealed class AzureQueueStorageQueueReceiver : IQueueReceiver
             await Task.Delay(pause, _timeProvider, cancellationToken).ConfigureAwait(false);
             pause = pause * 2 < MaximumPollDelay ? pause * 2 : MaximumPollDelay;
         }
+    }
+
+    // Sends before it deletes, so that a failure in between duplicates the item instead of losing it.
+    private async Task MoveToDeadLetterAsync(
+        QueueMessage message,
+        string popReceipt,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        _ = await _deadLetter
+            .SendMessageAsync(
+                message.Body.ToString(),
+                null,
+                AzureQueueStorageQueueBroker.NeverExpires,
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        _ = await _queue.DeleteMessageAsync(message.MessageId, popReceipt, cancellationToken).ConfigureAwait(false);
     }
 
     // Renews at half of the visibility timeout until the message is settled. Never throws: once a message is lost,
@@ -206,6 +234,17 @@ internal sealed class AzureQueueStorageQueueReceiver : IQueueReceiver
         var bytes = new byte[text.Length];
         return Convert.TryFromBase64String(text, bytes, out var written) ? bytes[..written] : [];
     }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Message {MessageId} of the queue '{QueueName}' is dead-lettered after {DequeueCount} deliveries."
+    )]
+    private static partial void LogDeliveryLimitExceeded(
+        ILogger logger,
+        string messageId,
+        string queueName,
+        long dequeueCount
+    );
 
     private sealed class Delivery(QueueMessage message) : QueueBrokerMessage(Decode(message.Body.ToString()))
     {
