@@ -405,6 +405,39 @@ public sealed class UrgentFirstProcessor : QueueProcessor<Mail>
 services.AddScoped<IQueueInterceptor<Mail>, MailTracingInterceptor>();
 ```
 
+### Broker Queues
+
+A queue can keep its items on a message broker. They then survive a restart, and one application can enqueue what another one consumes. The registration stays `AddQueue` with a broker option; an application that only enqueues registers no consumer.
+
+```csharp
+// Producer
+services.AddPulse(config => config.AddQueue<Mail>(o => o.UseRabbitMq()));
+
+// Consumer
+services.AddPulse(config => config.AddQueue<Mail, MailConsumer>(o => o.UseRabbitMq()));
+```
+
+The queue name defaults to the full type name of the item; set `QueueName` to override it. Items are serialized with `IPayloadSerializer`.
+
+| Discipline | In process | RabbitMQ ([NetEvolve.Pulse.RabbitMQ](https://www.nuget.org/packages/NetEvolve.Pulse.RabbitMQ/)) |
+| --- | --- | --- |
+| FIFO | yes | yes, best effort with several consumers |
+| Strict order (single active consumer) | always | opt-in with `StrictOrder` |
+| Delay and due time | yes | opt-in with `UseDelay`, RabbitMQ 4.4 or later |
+| LIFO and custom processors | yes | no |
+| Deduplication | yes | no |
+| Capacity | yes | no |
+
+Azure Service Bus and Azure Queue Storage are not supported yet. An unsupported option fails when the queue is registered; a broker version that is too old for `UseDelay` fails at startup. A delayed item without `UseDelay` throws `NotSupportedException`.
+
+Broker queues differ from in-process queues in these points:
+
+* Delivery is at least once. A consumer must tolerate an item that it sees again.
+* By default, the instances of an application compete for the items, and the order is best effort.
+* An item that still fails after all retries, or that cannot be deserialized, moves to the dead-letter queue of the broker. `OnFailed` is called for failed items.
+* On shutdown, the running attempt gets `ShutdownDrainTimeout`; everything that is not consumed goes back to the broker.
+* Retries happen while the broker waits for the acknowledgement, so keep their total time below the acknowledgement timeout of the broker.
+
 ### Payload Serialization
 
 Pulse uses `IPayloadSerializer` (from `NetEvolve.Pulse.Extensibility`) for all internal serialization needs, including outbox message payloads, distributed cache entries, and audit trail data. A default implementation based on System.Text.Json is registered automatically when you call `AddPulse()`.

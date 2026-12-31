@@ -8,6 +8,7 @@ RabbitMQ transport for the Pulse outbox pattern. Publishes outbox messages direc
 
 ## Features
 
+- **Queues**: `IQueueHandler<TItem>` items on durable quorum queues with dead-lettering, see [Queues](#queues)
 - **Direct Publishing**: Send messages to RabbitMQ exchanges without additional infrastructure
 - **Flexible Routing**: Automatic routing key resolution based on event types via `ITopicNameResolver`
 - **Health Checks**: Verify connection and channel state for readiness probing
@@ -100,6 +101,40 @@ public class OrderService
     }
 }
 ```
+
+## Queues
+
+`UseRabbitMq` keeps the items of an `IQueueHandler<TItem>` queue on RabbitMQ. It uses the registered `IConnection` and does not need the outbox or the transport.
+
+```csharp
+services.AddSingleton<IConnection>(connection);
+
+// Producer
+services.AddPulse(config => config.AddQueue<Mail>(o => o.UseRabbitMq()));
+
+// Consumer
+services.AddPulse(config =>
+    config.AddQueue<Mail, MailConsumer>(o => o.UseRabbitMq(broker => broker.QueueName = "mails"))
+);
+```
+
+Producer and consumer must use the same queue name. At startup both declare:
+
+* the durable quorum queue, with `reject-publish` overflow and at-least-once dead-lettering,
+* the dead-letter queue `{queue name}.dead-letter`.
+
+Messages are published as persistent through the default exchange with publisher confirms, and acknowledged manually after the consumer succeeded.
+
+| Option | Behavior |
+| --- | --- |
+| `StrictOrder` | Declares the queue with a single active consumer. All applications of the queue must set the same value; changing it requires deleting the queue. |
+| `UseDelay` | Allows `Delay` and `DueAt`, sent as `x-opt-delivery-time`. Requires RabbitMQ 4.4 or later. The due time is absolute, so the clocks of the application and the broker must be in sync. |
+
+`EnqueueAsync` throws while the connection to the broker is lost, and can still throw for a moment after the connection is open again, until the client has recovered its channels. The item is then not confirmed; retry it.
+
+A consumer prefetches one message. See [Broker Queues](https://github.com/dailydevops/pulse/blob/main/src/NetEvolve.Pulse/README.md#broker-queues) for the supported disciplines and the delivery guarantees.
+
+The acknowledgement timeout of RabbitMQ (`consumer_timeout`, 30 minutes by default) limits how long an item may take including its retries.
 
 ## Transaction Integration
 
@@ -305,7 +340,8 @@ Channels are rented from a pool of up to `MaxChannelPoolSize` channels and reuse
 ## Requirements
 
 - .NET 8.0, .NET 9.0, or .NET 10.0
-- RabbitMQ 3.8+ (or compatible AMQP 0-9-1 broker)
+- RabbitMQ 3.8+ (or compatible AMQP 0-9-1 broker) for the transport
+- RabbitMQ 3.10+ for queues, 4.4+ for delayed queue items
 - `RabbitMQ.Client` 7.0+ for async API support
 - `Microsoft.Extensions.DependencyInjection` for service registration
 - `Microsoft.Extensions.Hosting` for the background processor

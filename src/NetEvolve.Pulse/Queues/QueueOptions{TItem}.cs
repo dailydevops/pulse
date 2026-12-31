@@ -52,7 +52,8 @@ public sealed class QueueOptions<TItem>
     /// <summary>
     /// Gets or sets how long pending eligible items are still processed on shutdown.
     /// <see cref="TimeSpan.Zero"/> cancels running work and discards everything; values above one day are treated as
-    /// one day. Default: five seconds.
+    /// one day. Default: five seconds. A broker queue only lets the running attempt finish within this time; all
+    /// other items stay on the broker.
     /// </summary>
     public TimeSpan ShutdownDrainTimeout { get; set; } = TimeSpan.FromSeconds(5);
 
@@ -90,6 +91,22 @@ public sealed class QueueOptions<TItem>
         return this;
     }
 
+    internal QueueBrokerOptions? Broker { get; private set; }
+
+    /// <summary>
+    /// Keeps the items on a message broker instead of in process. Broker packages offer it as
+    /// <c>UseRabbitMq</c> and similar methods.
+    /// </summary>
+    /// <param name="broker">The options of the broker queue.</param>
+    /// <returns>These options for chaining.</returns>
+    public QueueOptions<TItem> UseBroker(QueueBrokerOptions broker)
+    {
+        ArgumentNullException.ThrowIfNull(broker);
+
+        Broker = broker;
+        return this;
+    }
+
     internal void Validate()
     {
         if (Capacity is { } capacity)
@@ -100,5 +117,27 @@ public sealed class QueueOptions<TItem>
         ArgumentOutOfRangeException.ThrowIfNegative(MaxRetryCount);
         ArgumentOutOfRangeException.ThrowIfLessThan(RetryBaseDelay, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfLessThan(ShutdownDrainTimeout, TimeSpan.Zero);
+
+        if (Broker is { } broker)
+        {
+            ValidateBroker(broker);
+        }
+    }
+
+    // A broker queue takes over nothing that only the in-process store can do.
+    private void ValidateBroker(QueueBrokerOptions broker)
+    {
+        var unsupported =
+            !IsFifo ? "LIFO and custom processors"
+            : Capacity is not null ? nameof(Capacity)
+            : DeduplicationKey is not null ? nameof(DeduplicationKey)
+            : broker.StrictOrder && !broker.SupportsStrictOrder ? nameof(broker.StrictOrder)
+            : broker.UseDelay && !broker.SupportsDelay ? nameof(broker.UseDelay)
+            : null;
+
+        if (unsupported is not null)
+        {
+            throw new NotSupportedException($"The broker queue of '{typeof(TItem)}' does not support {unsupported}.");
+        }
     }
 }
