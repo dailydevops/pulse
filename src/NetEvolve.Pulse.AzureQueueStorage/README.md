@@ -101,6 +101,50 @@ Values are applied in this order, and later values win:
 2. The explicit `connectionString` or `queueServiceUri` argument.
 3. The `configureOptions` action.
 
+## Queues
+
+`UseAzureQueueStorage` keeps the items of an `IQueueHandler<TItem>` queue on Azure Queue Storage. See [Broker Queues](https://github.com/dailydevops/pulse/blob/main/src/NetEvolve.Pulse/README.md#broker-queues) for the common behavior.
+
+```csharp
+services.AddSingleton(new QueueServiceClient(new Uri("https://myaccount.queue.core.windows.net"), new DefaultAzureCredential()));
+
+// Producer
+services.AddPulse(config => config.AddQueue<Mail>(o => o.UseAzureQueueStorage(b => b.QueueName = "mails")));
+
+// Consumer
+services.AddPulse(config => config.AddQueue<Mail, MailConsumer>(o => o.UseAzureQueueStorage(b => b.QueueName = "mails")));
+```
+
+`QueueServiceClient` comes from the DI container. The `Pulse:Transports:AzureQueueStorage` options apply to the outbox transport only. If an Azurite version rejects the API version of the client, set an older one with `QueueClientOptions.ServiceVersion`.
+
+### Queue Names and Provisioning
+
+`QueueName` is required, because the default name, the full type name, is not valid on Azure Queue Storage. It has 3 to 56 lowercase letters, digits and single hyphens, and starts and ends with a letter or digit. An invalid name fails when the queue is registered; Pulse never rewrites it.
+
+Pulse never creates queues. Create both of them before the application starts:
+
+| Queue | Purpose |
+| --- | --- |
+| `{name}` | The items. |
+| `{name}-poison` | Failed and unreadable items. |
+
+| Application | Least privileged role, assigned per queue |
+| --- | --- |
+| Producer | `Storage Queue Data Message Sender` on `{name}` |
+| Consumer | `Storage Queue Data Message Processor` on `{name}`, `Storage Queue Data Message Sender` on `{name}-poison` |
+
+At startup, Pulse peeks both queues and fails if one is missing. An application that may not read messages, such as a producer, skips the check, so a missing queue fails on the first operation.
+
+### Behavior
+
+- Delivery is at least once and the order is best effort. `StrictOrder` is not supported.
+- A consumer receives one item at a time and keeps it invisible while it works on it. After a crash, the item becomes visible again within 30 seconds.
+- An empty queue is polled with a pause that grows from 100 milliseconds to one second. Every poll is a billed storage transaction.
+- Azure Queue Storage has no delivery limit: an item whose consumer never returns, for example because it crashes the process, is delivered again and again.
+- Delayed items are messages with an initial visibility timeout, at most 7 days.
+- Items never expire.
+- Items are serialized with `IPayloadSerializer` and Base64-encoded, so keep a serialized item within 48 KB. Keep the `MessageEncoding` of the client the same in all applications of a queue.
+
 ## Wire Format
 
 Each outbox message is sent as a Base64-encoded UTF-8 JSON envelope:

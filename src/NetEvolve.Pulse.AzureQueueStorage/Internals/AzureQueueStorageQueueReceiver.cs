@@ -1,0 +1,222 @@
+namespace NetEvolve.Pulse.Internals;
+
+using Azure;
+using Azure.Storage.Queues;
+using Azure.Storage.Queues.Models;
+using NetEvolve.Pulse.Queues;
+
+/// <summary>
+/// Polls one message at a time and keeps the unsettled message invisible to other consumers.
+/// </summary>
+internal sealed class AzureQueueStorageQueueReceiver : IQueueReceiver
+{
+    // How long a message stays invisible after the last renewal, for example after a crash.
+    private static readonly TimeSpan VisibilityTimeout = TimeSpan.FromSeconds(30);
+
+    // The service has no long polling, so an empty queue is polled with a growing pause.
+    private static readonly TimeSpan MinimumPollDelay = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan MaximumPollDelay = TimeSpan.FromSeconds(1);
+
+    private readonly QueueClient _queue;
+    private readonly QueueClient _poison;
+    private readonly TimeProvider _timeProvider;
+
+    // The queue holds at most one message unsettled.
+    private Delivery? _unsettled;
+
+    // Ends the pending receive.
+    private readonly CancellationTokenSource _closed = new();
+
+    // Outlives a canceled ReceiveAsync, so that no message gets lost in between.
+    private Task<Delivery>? _pending;
+    private int _disposed;
+
+    public AzureQueueStorageQueueReceiver(QueueClient queue, QueueClient poison, TimeProvider timeProvider)
+    {
+        _queue = queue;
+        _poison = poison;
+        _timeProvider = timeProvider;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<QueueBrokerMessage> ReceiveAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var pending = _pending ??= NextAsync(_closed.Token);
+        try
+        {
+            var delivery = await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
+            _pending = null;
+            return delivery;
+        }
+        catch when (pending.IsFaulted || pending.IsCanceled)
+        {
+            _pending = null;
+            throw;
+        }
+    }
+
+    /// <inheritdoc />
+    public ValueTask CompleteAsync(QueueBrokerMessage message, CancellationToken cancellationToken = default) =>
+        SettleAsync((Delivery)message, x =>
+            _queue.DeleteMessageAsync(x.Message.MessageId, x.PopReceipt, cancellationToken)
+        );
+
+    /// <inheritdoc />
+    public ValueTask AbandonAsync(QueueBrokerMessage message, CancellationToken cancellationToken = default) =>
+        SettleAsync((Delivery)message, x =>
+            _queue.UpdateMessageAsync(
+                x.Message.MessageId,
+                x.PopReceipt,
+                (string?)null,
+                TimeSpan.Zero,
+                cancellationToken
+            )
+        );
+
+    /// <inheritdoc />
+    /// <remarks>Sends before it deletes, so that a failure in between duplicates the item instead of losing it.</remarks>
+    public ValueTask DeadLetterAsync(QueueBrokerMessage message, CancellationToken cancellationToken = default) =>
+        SettleAsync((Delivery)message, async x =>
+        {
+            _ = await _poison
+                .SendMessageAsync(
+                    x.Message.Body.ToString(),
+                    null,
+                    AzureQueueStorageQueueBroker.NeverExpires,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            _ = await _queue
+                .DeleteMessageAsync(x.Message.MessageId, x.PopReceipt, cancellationToken)
+                .ConfigureAwait(false);
+        });
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        await _closed.CancelAsync().ConfigureAwait(false);
+        if (_pending is { } pending)
+        {
+            // A message that has arrived in the meantime is abandoned below.
+            _ = await Task.WhenAny(pending).ConfigureAwait(false);
+        }
+
+        if (_unsettled is { } delivery)
+        {
+            try
+            {
+                await AbandonAsync(delivery, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (RequestFailedException)
+            {
+                // The message gets visible on its own.
+            }
+        }
+
+        _closed.Dispose();
+    }
+
+    private async Task<Delivery> NextAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var pause = MinimumPollDelay;
+        while (true)
+        {
+            QueueMessage? message = await _queue
+                .ReceiveMessageAsync(VisibilityTimeout, cancellationToken)
+                .ConfigureAwait(false);
+            if (message is not null)
+            {
+                var delivery = new Delivery(message);
+                _unsettled = delivery;
+                delivery.Renewal = KeepInvisibleAsync(delivery, delivery.Settled.Token);
+                return delivery;
+            }
+
+            await Task.Delay(pause, _timeProvider, cancellationToken).ConfigureAwait(false);
+            pause = pause * 2 < MaximumPollDelay ? pause * 2 : MaximumPollDelay;
+        }
+    }
+
+    // Renews at half of the visibility timeout until the message is settled. Never throws: once a message is lost,
+    // its settlement reports it. Only the pause is canceled, so that no new pop receipt gets lost.
+    private async Task KeepInvisibleAsync(Delivery delivery, CancellationToken settled)
+    {
+        settled.ThrowIfCancellationRequested();
+
+        while (true)
+        {
+            // Never throws, also not when canceled.
+            _ = await Task.WhenAny(Task.Delay(VisibilityTimeout / 2, _timeProvider, settled)).ConfigureAwait(false);
+            if (settled.IsCancellationRequested)
+            {
+                return;
+            }
+
+            try
+            {
+                var receipt = await _queue
+                    .UpdateMessageAsync(
+                        delivery.Message.MessageId,
+                        delivery.PopReceipt,
+                        (string?)null,
+                        VisibilityTimeout,
+                        CancellationToken.None
+                    )
+                    .ConfigureAwait(false);
+                delivery.PopReceipt = receipt.Value.PopReceipt;
+            }
+#pragma warning disable CA1031 // Anything else may pass, the next attempt is before the message gets visible.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                if (ex is RequestFailedException { Status: 404 })
+                {
+                    return;
+                }
+            }
+        }
+    }
+
+    private async ValueTask SettleAsync(Delivery delivery, Func<Delivery, Task> settle)
+    {
+        await delivery.Settled.CancelAsync().ConfigureAwait(false);
+        // Waits for a renewal in flight, so that its pop receipt is the one that settles.
+        if (delivery.Renewal is { } renewal)
+        {
+            _ = await Task.WhenAny(renewal).ConfigureAwait(false);
+        }
+
+        await settle(delivery).ConfigureAwait(false);
+
+        _unsettled = null;
+    }
+
+    // A text that is not Base64 gets no body, so that the queue dead-letters it as unreadable.
+    private static byte[] Decode(string text)
+    {
+        var bytes = new byte[text.Length];
+        return Convert.TryFromBase64String(text, bytes, out var written) ? bytes[..written] : [];
+    }
+
+    private sealed class Delivery(QueueMessage message) : QueueBrokerMessage(Decode(message.Body.ToString()))
+    {
+        public QueueMessage Message { get; } = message;
+
+        // Changes with every update of the message.
+        public string PopReceipt { get; set; } = message.PopReceipt;
+
+        public Task? Renewal { get; set; }
+
+        // Stops the renewal. Without a timer there is nothing to dispose.
+        public CancellationTokenSource Settled { get; } = new();
+    }
+}
