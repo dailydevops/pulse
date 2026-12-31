@@ -1,7 +1,7 @@
 namespace NetEvolve.Pulse.Queues;
 
 /// <summary>
-/// Base class of the processing side of a queue. It owns the worker loop (delays, retries and shutdown);
+/// Base class of the processing side of a queue. It owns the worker loop (delays, rate limit, retries and shutdown);
 /// a subclass only decides which eligible item is next.
 /// </summary>
 /// <typeparam name="TItem">The type of the queued items.</typeparam>
@@ -22,6 +22,8 @@ public abstract class QueueProcessor<TItem>
         {
             try
             {
+                // Waits before the item is taken: it stays pending, and the order is decided when the slot is free.
+                await queue.WaitForSlotAsync(cancellationToken).ConfigureAwait(false);
                 var (found, item) = await queue.NextAsync(this, cancellationToken).ConfigureAwait(false);
 
                 if (!found)

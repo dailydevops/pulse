@@ -44,6 +44,9 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
     private bool _disposed;
     private Task? _worker;
 
+    // The start of the last new item, only used by the worker.
+    private long? _lastStart;
+
     public InMemoryQueue(
         IServiceProvider services,
         QueueOptions<TItem> options,
@@ -259,6 +262,39 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
         }
     }
 
+    // Waits until the rate limit permits the next new item. Returns early if the queue stops with nothing left.
+    internal async ValueTask WaitForSlotAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (_options.RateLimitInterval is not { } interval || _lastStart is not { } lastStart)
+        {
+            return;
+        }
+
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var remaining = interval - _timeProvider.GetElapsedTime(lastStart);
+            TaskCompletionSource changed;
+
+            lock (_lock)
+            {
+                if (remaining <= TimeSpan.Zero || (_stopping && !HasEligible))
+                {
+                    return;
+                }
+
+                changed = _changed;
+            }
+
+            // Timers only know whole milliseconds; rounding down would wake too early.
+            var rounded = TimeSpan.FromMilliseconds(Math.Ceiling(Cap(remaining).TotalMilliseconds));
+            await WaitAsync(changed, _timeProvider.GetUtcNow() + rounded, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private async Task WaitAsync(
         TaskCompletionSource changed,
         DateTimeOffset? wake,
@@ -282,6 +318,9 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        // Stamped here and not per attempt, so that retries do not count against the rate limit.
+        _lastStart = _timeProvider.GetTimestamp();
+
         _ = await _executor.ExecuteAsync(item, cancellationToken).ConfigureAwait(false);
 
         // Not reached on cancellation, so that StopAsync counts this item as lost.
@@ -304,6 +343,9 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
 
     // The number of pending items, including delayed ones. Called while the queue is locked.
     protected virtual int PendingCount => _ready.Count + _delayed.Count;
+
+    // Whether an item can be taken right away. Called while the queue is locked.
+    protected virtual bool HasEligible => _ready.Count > 0;
 
     // Called while the queue is locked.
     protected virtual void Add(TItem item, DateTimeOffset due, DateTimeOffset now, string? key)
