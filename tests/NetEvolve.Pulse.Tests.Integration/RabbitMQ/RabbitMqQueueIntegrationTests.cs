@@ -73,8 +73,16 @@ public sealed class RabbitMqQueueIntegrationTests(RabbitMqContainerFixture conta
         await EnqueueAsync(producer, cancellationToken, 1);
         _ = await sink.TakeAsync(1, cancellationToken);
 
+        // The connection is open again before the client has recovered its channels; a channel that is opened in
+        // between is replaced by the client, which fails a publish that is waiting for its confirm.
+        var recovered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        producer.Connection.RecoverySucceededAsync += (_, _) =>
+        {
+            _ = recovered.TrySetResult();
+            return Task.CompletedTask;
+        };
         await containerFixture.RestartBrokerAsync(cancellationToken);
-        await producer.WaitForConnectionAsync(cancellationToken);
+        await recovered.Task.WaitAsync(cancellationToken);
         await EnqueueAsync(producer, cancellationToken, 2);
 
         _ = await Assert.That(await sink.TakeAsync(1, cancellationToken)).IsEqualTo("2");
@@ -155,12 +163,16 @@ public sealed class RabbitMqQueueIntegrationTests(RabbitMqContainerFixture conta
         var first = new Sink();
         var second = new Sink();
         await using var one = await StartConsumerAsync(first, cancellationToken, broker: b => b.StrictOrder = true);
-        await using var two = await StartConsumerAsync(second, cancellationToken, broker: b => b.StrictOrder = true);
         await using var producer = await StartProducerAsync(cancellationToken, b => b.StrictOrder = true);
+        // The consumers subscribe in the background; the first one has to be the active one.
+        await EnqueueAsync(producer, cancellationToken, 1);
+        _ = await first.TakeAsync(1, cancellationToken);
+        await using var two = await StartConsumerAsync(second, cancellationToken, broker: b => b.StrictOrder = true);
+        await containerFixture.WaitForConsumersAsync(_queue, 2, cancellationToken);
 
-        await EnqueueAsync(producer, cancellationToken, 1, 2, 3, 4);
+        await EnqueueAsync(producer, cancellationToken, 2, 3, 4);
 
-        _ = await Assert.That(await first.TakeAsync(4, cancellationToken)).IsEqualTo("1,2,3,4");
+        _ = await Assert.That(await first.TakeAsync(3, cancellationToken)).IsEqualTo("2,3,4");
         _ = await Assert.That(second.Count).IsEqualTo(0);
     }
 
@@ -376,16 +388,6 @@ public sealed class RabbitMqQueueIntegrationTests(RabbitMqContainerFixture conta
             foreach (var service in services.GetServices<IHostedService>())
             {
                 await service.StopAsync(cancellationToken);
-            }
-        }
-
-        public async Task WaitForConnectionAsync(CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            while (!connection.IsOpen)
-            {
-                await Task.Delay(100, cancellationToken);
             }
         }
 

@@ -130,6 +130,8 @@ Messages are published as persistent through the default exchange with publisher
 | `StrictOrder` | Declares the queue with a single active consumer. All applications of the queue must set the same value; changing it requires deleting the queue. |
 | `UseDelay` | Allows `Delay` and `DueAt`, sent as `x-opt-delivery-time`. Requires RabbitMQ 4.4 or later. The due time is absolute, so the clocks of the application and the broker must be in sync. |
 
+`EnqueueAsync` throws while the connection to the broker is lost, and can still throw for a moment after the connection is open again, until the client has recovered its channels. The item is then not confirmed; retry it.
+
 A consumer prefetches one message. See [Broker Queues](https://github.com/dailydevops/pulse/blob/main/src/NetEvolve.Pulse/README.md#broker-queues) for the supported disciplines and the delivery guarantees.
 
 The acknowledgement timeout of RabbitMQ (`consumer_timeout`, 30 minutes by default) limits how long an item may take including its retries.
