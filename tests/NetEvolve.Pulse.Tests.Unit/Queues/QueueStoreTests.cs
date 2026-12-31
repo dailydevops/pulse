@@ -7,58 +7,63 @@ using NetEvolve.Pulse.Queues;
 using TUnit.Core;
 
 /// <summary>
-/// The plain FIFO queue has its own channel based store; it has to behave like the ordered store.
+/// FIFO queues have a channel based store; it has to behave like the sorted store of the other orders.
 /// </summary>
 [TestGroup("Queues")]
 public sealed class QueueStoreTests
 {
-    [Test]
-    public async Task PlainFifo_UsesTheChannelStore(CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        await using var byDefault = TestHost.Create(c => c.AddQueue<Job, Consumer>());
-        await using var explicitFifo = TestHost.Create(c => c.AddQueue<Job, Consumer>(o => o.UseLifo().UseFifo()));
-
-        _ = await Assert.That(byDefault.Queue).IsTypeOf<ChannelQueue<Job>>();
-        _ = await Assert.That(explicitFifo.Queue).IsTypeOf<ChannelQueue<Job>>();
-    }
-
     [Test]
     [Arguments(0)]
     [Arguments(1)]
     [Arguments(2)]
     [Arguments(3)]
     [Arguments(4)]
-    public async Task OtherConfigurations_UseTheOrderedStore(int variant, CancellationToken cancellationToken)
+    public async Task FifoConfigurations_UseTheChannelStore(int variant, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         await using var host = TestHost.Create(c =>
-            _ = variant switch
-            {
-                0 => c.AddQueue<Job, Consumer>(o => o.UseLifo()),
-                1 => c.AddQueue<Job, Consumer>(o => o.Capacity = 10),
-                2 => c.AddQueue<Job, Consumer>(o => o.DeduplicationKey = j => $"{j.Id}"),
-                3 => c.AddQueue<Job, Consumer>(o => o.UseProcessor<FifoQueueProcessor<Job>>()),
-                _ => c.AddBatchQueue<Job, BatchConsumer>(),
-            }
+            _ = c.AddQueue<Job, Consumer>(o =>
+                _ = variant switch
+                {
+                    0 => o,
+                    1 => o.UseLifo().UseFifo(),
+                    2 => o.UseProcessor<FifoQueueProcessor<Job>>(),
+                    3 => Bounded(o),
+                    _ => Deduplicated(o),
+                }
+            )
+        );
+
+        _ = await Assert.That(host.Queue).IsTypeOf<ChannelQueue<Job>>();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task OtherOrders_UseTheSortedStore(bool custom, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var host = TestHost.Create(c =>
+            c.AddQueue<Job, Consumer>(o => _ = custom ? o.UseProcessor<OldestFirstProcessor>() : o.UseLifo())
         );
 
         _ = await Assert.That(host.Queue.GetType()).IsEqualTo(typeof(InMemoryQueue<Job>));
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
+    [Arguments(StoreKind.Channel)]
+    [Arguments(StoreKind.TrackedChannel)]
+    [Arguments(StoreKind.Sorted)]
     public async Task EveryStore_KeepsTheEnqueueOrderAcrossDelayedItems(
-        bool ordered,
+        StoreKind store,
         CancellationToken cancellationToken
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        await using var host = Create(ordered);
+        await using var host = Create(store);
         await host.EnqueueAsync([1], cancellationToken);
         await host.EnqueueDelayedAsync(2, TimeSpan.FromSeconds(10), cancellationToken);
         await host.EnqueueAsync([3], cancellationToken);
@@ -85,13 +90,17 @@ public sealed class QueueStoreTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task EveryStore_CountsPendingAndDueItemsAsDiscarded(bool ordered, CancellationToken cancellationToken)
+    [Arguments(StoreKind.Channel)]
+    [Arguments(StoreKind.TrackedChannel)]
+    [Arguments(StoreKind.Sorted)]
+    public async Task EveryStore_CountsPendingAndDueItemsAsDiscarded(
+        StoreKind store,
+        CancellationToken cancellationToken
+    )
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        await using var host = Create(ordered);
+        await using var host = Create(store);
         await host.EnqueueDelayedAsync(1, TimeSpan.FromSeconds(1), cancellationToken);
         await host.EnqueueDelayedAsync(2, TimeSpan.FromHours(1), cancellationToken);
         await host.EnqueueAsync([3], cancellationToken);
@@ -109,16 +118,17 @@ public sealed class QueueStoreTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
+    [Arguments(StoreKind.Channel)]
+    [Arguments(StoreKind.TrackedChannel)]
+    [Arguments(StoreKind.Sorted)]
     public async Task EveryStore_ConsumesEveryItemOfConcurrentProducersInTheirOrder(
-        bool ordered,
+        StoreKind store,
         CancellationToken cancellationToken
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        await using var host = Create(ordered);
+        await using var host = Create(store);
         await host.StartAsync(cancellationToken);
 
         await Task.WhenAll(
@@ -150,7 +160,52 @@ public sealed class QueueStoreTests
         }
     }
 
-    // A capacity that is never reached is enough to get the ordered store.
-    private static TestHost Create(bool ordered) =>
-        TestHost.Create(c => c.AddQueue<Job, Consumer>(o => o.Capacity = ordered ? int.MaxValue : null));
+    [Test]
+    [Arguments(StoreKind.Channel)]
+    [Arguments(StoreKind.TrackedChannel)]
+    [Arguments(StoreKind.Sorted)]
+    public async Task EveryStore_DrainsEligibleItemsAndStops(StoreKind store, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var host = Create(store);
+        await host.EnqueueAsync([1, 2], cancellationToken);
+        await host.StartAsync(cancellationToken);
+
+        await host.StopAsync(cancellationToken);
+
+        _ = await Assert.That(host.Recorder.Ids).IsEqualTo("1,2");
+        _ = await Assert.That(host.Log.Messages).IsEmpty();
+    }
+
+    private static QueueOptions<Job> Bounded(QueueOptions<Job> options)
+    {
+        options.Capacity = int.MaxValue;
+        return options;
+    }
+
+    private static QueueOptions<Job> Deduplicated(QueueOptions<Job> options)
+    {
+        options.DeduplicationKey = job => $"{job.Id}";
+        return options;
+    }
+
+    private static TestHost Create(StoreKind store) =>
+        TestHost.Create(c =>
+            c.AddQueue<Job, Consumer>(o =>
+                _ = store switch
+                {
+                    StoreKind.Channel => o,
+                    StoreKind.TrackedChannel => Deduplicated(Bounded(o)),
+                    _ => o.UseProcessor<OldestFirstProcessor>(),
+                }
+            )
+        );
+
+    public enum StoreKind
+    {
+        Channel,
+        TrackedChannel,
+        Sorted,
+    }
 }

@@ -70,7 +70,7 @@ public sealed class QueueRegistrationTests
     [Test]
     public async Task AddQueue_Twice_Throws() =>
         _ = await Assert
-            .That(() => TestHost.Create(c => c.AddQueue<Job, Consumer>().AddBatchQueue<Job, BatchConsumer>()))
+            .That(() => TestHost.Create(c => c.AddQueue<Job, Consumer>().AddQueue<Job, Consumer>()))
             .Throws<InvalidOperationException>();
 
     [Test]
@@ -79,7 +79,7 @@ public sealed class QueueRegistrationTests
         cancellationToken.ThrowIfCancellationRequested();
 
         _ = await Assert
-            .That(() => TestHost.Create(c => c.AddQueue<Job, Consumer>().AddBatchQueue<Job, BatchConsumer>()))
+            .That(() => TestHost.Create(c => c.AddQueue<Job, Consumer>().AddQueue<Job, Consumer>()))
             .Throws<InvalidOperationException>();
     }
 
@@ -91,7 +91,6 @@ public sealed class QueueRegistrationTests
         IMediatorBuilder builder = null!;
 
         _ = await Assert.That(() => builder.AddQueue<Job, Consumer>()).Throws<ArgumentNullException>();
-        _ = await Assert.That(() => builder.AddBatchQueue<Job, BatchConsumer>()).Throws<ArgumentNullException>();
     }
 
     [Test]
@@ -99,24 +98,20 @@ public sealed class QueueRegistrationTests
     [Arguments(1)]
     [Arguments(2)]
     [Arguments(3)]
-    [Arguments(4)]
-    [Arguments(5)]
     public async Task AddQueue_WithInvalidOptions_Throws(int variant, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        Action<BatchQueueOptions<Job>> invalid = variant switch
+        Action<QueueOptions<Job>> invalid = variant switch
         {
             0 => o => o.Capacity = 0,
             1 => o => o.MaxRetryCount = -1,
             2 => o => o.RetryBaseDelay = TimeSpan.FromSeconds(-1),
-            3 => o => o.BatchSize = 0,
-            4 => o => o.BatchMaxWait = TimeSpan.FromSeconds(-1),
             _ => o => o.ShutdownDrainTimeout = TimeSpan.FromSeconds(-1),
         };
 
         _ = await Assert
-            .That(() => TestHost.Create(c => c.AddBatchQueue<Job, BatchConsumer>(invalid)))
+            .That(() => TestHost.Create(c => c.AddQueue<Job, Consumer>(invalid)))
             .Throws<ArgumentOutOfRangeException>();
     }
 

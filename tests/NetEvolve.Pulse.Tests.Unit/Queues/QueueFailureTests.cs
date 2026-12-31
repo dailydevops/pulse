@@ -125,7 +125,7 @@ public sealed class QueueFailureTests
         await host.Recorder.WaitForAsync(2, cancellationToken);
 
         _ = await Assert.That(host.Recorder.Ids).IsEqualTo("1,2");
-        _ = await Assert.That(host.Log.Messages).Contains($"Giving up on 1 item(s) of the queue of {typeof(Job)}.");
+        _ = await Assert.That(host.Log.Messages).Contains($"Giving up on an item of the queue of {typeof(Job)}.");
     }
 
     [Test]
@@ -146,33 +146,24 @@ public sealed class QueueFailureTests
     }
 
     [Test]
-    public async Task Failure_OfABatch_RetriesAndReportsEveryItem(CancellationToken cancellationToken)
+    public async Task Failure_OfTheCallback_IsLoggedAndTheQueueContinues(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var failures = new System.Collections.Concurrent.ConcurrentQueue<string>();
         await using var host = TestHost.Create(c =>
-            c.AddBatchQueue<Job, BatchConsumer>(o =>
+            c.AddQueue<Job, Consumer>(o =>
             {
-                o.BatchSize = 2;
-                o.MaxRetryCount = 1;
-                o.RetryBaseDelay = TimeSpan.Zero;
-                o.OnFailed = (_, job, _, _) =>
-                {
-                    failures.Enqueue($"{job.Id}");
-                    return job.Id == 1 ? throw new InvalidOperationException("callback") : Task.CompletedTask;
-                };
+                o.MaxRetryCount = 0;
+                o.OnFailed = (_, _, _, _) => throw new InvalidOperationException("callback");
             })
         );
         host.Recorder.OnConsume = static (job, _) =>
             job.Id == 1 ? throw new InvalidOperationException("boom") : Task.CompletedTask;
-        await host.EnqueueAsync([1, 2, 3, 4], cancellationToken);
+        await host.EnqueueAsync([1, 2], cancellationToken);
         await host.StartAsync(cancellationToken);
-        await host.Recorder.WaitForAsync(3, cancellationToken);
+        await host.Recorder.WaitForAsync(2, cancellationToken);
 
-        _ = await Assert.That(host.Recorder.Ids).IsEqualTo("1+2,1+2,3+4");
-        // The failing callback of item 1 does not skip item 2.
-        _ = await Assert.That(string.Join(',', failures)).IsEqualTo("1,2");
+        _ = await Assert.That(host.Recorder.Ids).IsEqualTo("1,2");
         _ = await Assert
             .That(host.Log.Messages)
             .Contains($"The failure callback of the queue of {typeof(Job)} failed.");
@@ -238,10 +229,10 @@ public sealed class QueueFailureTests
         {
             _ = c.Services.AddScoped<ScopedService>();
             _ = c.Services.AddScoped<IQueueInterceptor<Job>>(p => new DelegateInterceptor(
-                (items, next, token) =>
+                (item, next, token) =>
                 {
                     scopes.Enqueue(p.GetRequiredService<ScopedService>().Id);
-                    return next(items, token);
+                    return next(item, token);
                 }
             ));
             _ = c.AddQueue<Job, Consumer>(o => o.RetryBaseDelay = TimeSpan.Zero);
@@ -264,38 +255,34 @@ public sealed class QueueFailureTests
         var innerCalls = 0;
         await using var host = TestHost.Create(c =>
         {
-            _ = c.AddBatchQueue<Job, BatchConsumer>(o =>
-            {
-                o.BatchSize = 2;
-                o.RetryBaseDelay = TimeSpan.Zero;
-            });
+            _ = c.AddQueue<Job, Consumer>(o => o.RetryBaseDelay = TimeSpan.Zero);
             _ = c
                 .Services.AddSingleton<IQueueInterceptor<Job>>(p => new DelegateInterceptor(
-                    (items, next, token) =>
+                    (item, next, token) =>
                     {
-                        p.GetRequiredService<Recorder>().Add($"outer:{items.Count}");
-                        return next(items, token);
+                        p.GetRequiredService<Recorder>().Add($"outer:{item.Id}");
+                        return next(item, token);
                     }
                 ))
                 .AddSingleton<IQueueInterceptor<Job>>(p => new DelegateInterceptor(
-                    (items, next, token) =>
+                    (item, next, token) =>
                     {
-                        p.GetRequiredService<Recorder>().Add($"inner:{items.Count}");
+                        p.GetRequiredService<Recorder>().Add($"inner:{item.Id}");
                         return ++innerCalls == 1
                             ? throw new InvalidOperationException("interceptor")
-                            : next(items, token);
+                            : next(item, token);
                     }
                 ));
         });
-        await host.EnqueueAsync([1, 2], cancellationToken);
+        await host.EnqueueAsync([1], cancellationToken);
         await host.StartAsync(cancellationToken);
         await host.Recorder.WaitForAsync(5, cancellationToken);
 
-        _ = await Assert.That(host.Recorder.Ids).IsEqualTo("outer:2,inner:2,outer:2,inner:2,1+2");
+        _ = await Assert.That(host.Recorder.Ids).IsEqualTo("outer:1,inner:1,outer:1,inner:1,1");
     }
 
     [Test]
-    public async Task Interceptor_CanReplaceTheItems(CancellationToken cancellationToken)
+    public async Task Interceptor_CanReplaceTheItem(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -303,14 +290,14 @@ public sealed class QueueFailureTests
         {
             _ = c.AddQueue<Job, Consumer>();
             _ = c.Services.AddSingleton<IQueueInterceptor<Job>>(
-                new DelegateInterceptor((_, next, token) => next([new Job(7), new Job(8)], token))
+                new DelegateInterceptor((_, next, token) => next(new Job(7), token))
             );
         });
         await host.EnqueueAsync([1], cancellationToken);
         await host.StartAsync(cancellationToken);
-        await host.Recorder.WaitForAsync(2, cancellationToken);
+        await host.Recorder.WaitForAsync(1, cancellationToken);
 
-        _ = await Assert.That(host.Recorder.Ids).IsEqualTo("7,8");
+        _ = await Assert.That(host.Recorder.Ids).IsEqualTo("7");
     }
 
     [Test]
@@ -322,10 +309,10 @@ public sealed class QueueFailureTests
         {
             _ = c.AddQueue<Job, Consumer>();
             _ = c.Services.AddSingleton<IQueueInterceptor<Job>>(p => new DelegateInterceptor(
-                (items, next, token) =>
+                (item, next, token) =>
                 {
-                    p.GetRequiredService<Recorder>().Add($"seen:{items[0].Id}");
-                    return items[0].Id == 1 ? Task.CompletedTask : next(items, token);
+                    p.GetRequiredService<Recorder>().Add($"seen:{item.Id}");
+                    return item.Id == 1 ? Task.CompletedTask : next(item, token);
                 }
             ));
         });
@@ -348,13 +335,13 @@ public sealed class QueueFailureTests
     }
 
     private sealed class DelegateInterceptor(
-        Func<IReadOnlyList<Job>, Func<IReadOnlyList<Job>, CancellationToken, Task>, CancellationToken, Task> handle
+        Func<Job, Func<Job, CancellationToken, Task>, CancellationToken, Task> handle
     ) : IQueueInterceptor<Job>
     {
         public Task HandleAsync(
-            IReadOnlyList<Job> items,
-            Func<IReadOnlyList<Job>, CancellationToken, Task> handler,
+            Job item,
+            Func<Job, CancellationToken, Task> handler,
             CancellationToken cancellationToken = default
-        ) => handle(items, handler, cancellationToken);
+        ) => handle(item, handler, cancellationToken);
     }
 }

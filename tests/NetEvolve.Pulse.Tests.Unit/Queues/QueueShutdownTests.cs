@@ -15,18 +15,18 @@ using TUnit.Core;
 public sealed class QueueShutdownTests
 {
     [Test]
-    public async Task Shutdown_DrainsEligibleItemsIncludingPartialBatches(CancellationToken cancellationToken)
+    public async Task Shutdown_DrainsEligibleItems(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        await using var host = TestHost.Create(c => c.AddBatchQueue<Job, BatchConsumer>());
+        await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>());
         await host.EnqueueDelayedAsync(9, TimeSpan.FromHours(1), cancellationToken);
         await host.StartAsync(cancellationToken);
         await host.EnqueueAsync([1, 2], cancellationToken);
 
         await host.StopAsync(cancellationToken);
 
-        _ = await Assert.That(host.Recorder.Ids).IsEqualTo("1+2");
+        _ = await Assert.That(host.Recorder.Ids).IsEqualTo("1,2");
         _ = await Assert.That(host.Log.Messages).Contains($"Discarded 1 item(s) of the queue of {typeof(Job)}.");
         _ = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             host.Queue.EnqueueAsync(new Job(3), cancellationToken: cancellationToken)

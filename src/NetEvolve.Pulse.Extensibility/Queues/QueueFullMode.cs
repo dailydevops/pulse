@@ -12,7 +12,7 @@ public enum QueueFullMode
     Reject = 1,
 
     /// <summary>
-    /// The pending item with the earliest due time is discarded, which is the oldest item if no delays are used.
+    /// The pending item that was enqueued first is discarded, even if it is delayed and not yet due.
     /// </summary>
     DropOldest = 2,
 }
