@@ -15,6 +15,7 @@ NetEvolve Pulse delivers a high-performance CQRS mediator with an interceptor-en
 
 - **NetEvolve.Pulse** — Mediator implementation with interceptor pipeline, outbox pattern support, and DI integration ([src/NetEvolve.Pulse/README.md](src/NetEvolve.Pulse/README.md))
 - **NetEvolve.Pulse.Extensibility** — Contracts and abstractions for commands, queries, events, handlers, and configurators ([src/NetEvolve.Pulse.Extensibility/README.md](src/NetEvolve.Pulse.Extensibility/README.md))
+- **NetEvolve.Pulse.Sagas** — Saga / process manager: event-driven multi-step workflows with typed, persisted state ([src/NetEvolve.Pulse.Sagas/README.md](src/NetEvolve.Pulse.Sagas/README.md))
 
 ### Tooling
 
@@ -201,6 +202,7 @@ src/                 # Production libraries
 ├── NetEvolve.Pulse.PostgreSql
 ├── NetEvolve.Pulse.RabbitMQ
 ├── NetEvolve.Pulse.Redis
+├── NetEvolve.Pulse.Sagas
 ├── NetEvolve.Pulse.SourceGeneration
 ├── NetEvolve.Pulse.SQLite
 └── NetEvolve.Pulse.SqlServer
@@ -248,6 +250,7 @@ This project adheres to the [Code of Conduct](CODE_OF_CONDUCT.md). Please report
 - [NetEvolve.Pulse.PostgreSql docs](src/NetEvolve.Pulse.PostgreSql/README.md) for PostgreSQL ADO.NET outbox persistence
 - [NetEvolve.Pulse.RabbitMQ docs](src/NetEvolve.Pulse.RabbitMQ/README.md) for RabbitMQ outbox transport
 - [NetEvolve.Pulse.Redis docs](src/NetEvolve.Pulse.Redis/README.md) for the Redis idempotency store and Redis Streams transport
+- [NetEvolve.Pulse.Sagas docs](src/NetEvolve.Pulse.Sagas/README.md) for sagas / process managers
 - [NetEvolve.Pulse.SourceGeneration docs](src/NetEvolve.Pulse.SourceGeneration/README.md) for source generation and `[PulseHandler]` attribute
 - [NetEvolve.Pulse.SQLite docs](src/NetEvolve.Pulse.SQLite/README.md) for SQLite embedded outbox persistence
 - [NetEvolve.Pulse.SqlServer docs](src/NetEvolve.Pulse.SqlServer/README.md) for SQL Server ADO.NET outbox persistence
