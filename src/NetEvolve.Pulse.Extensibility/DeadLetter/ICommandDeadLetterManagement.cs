@@ -85,8 +85,8 @@ public interface ICommandDeadLetterManagement
     /// </description></item>
     /// </list>
     /// <para><strong>NativeAOT and Trimming:</strong></para>
-    /// Replay is reflection-based and therefore annotated with <see cref="RequiresUnreferencedCodeAttribute"/> and
-    /// <see cref="RequiresDynamicCodeAttribute"/>. Implementations MUST carry the same annotations.
+    /// Replay is reflection-based and therefore annotated with <c>RequiresUnreferencedCodeAttribute</c> and
+    /// <c>RequiresDynamicCodeAttribute</c>. Implementations MUST carry the same annotations.
     /// </remarks>
     /// <exception cref="CommandDeadLetterEntryNotFoundException">No entry with the given <paramref name="id"/> exists.</exception>
     /// <exception cref="CommandDeadLetterEntryDismissedException">The entry with the given <paramref name="id"/> has been dismissed.</exception>

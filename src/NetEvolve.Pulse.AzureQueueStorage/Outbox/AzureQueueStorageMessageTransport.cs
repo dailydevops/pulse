@@ -163,7 +163,10 @@ public sealed class AzureQueueStorageMessageTransport : IMessageTransport, IDisp
             WriteIndented = false,
         };
         options.TypeInfoResolverChain.Add(AzureQueueStorageJsonSerializerContext.Default);
+        // The generic overload is not available on every target framework.
+#pragma warning disable CA2263
         return (JsonTypeInfo<AzureQueueStorageEnvelope>)options.GetTypeInfo(typeof(AzureQueueStorageEnvelope));
+#pragma warning restore CA2263
     }
 
     [SuppressMessage(
