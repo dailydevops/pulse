@@ -59,7 +59,8 @@ public sealed class QueueRateLimitTests
         await host.StartAsync(cancellationToken);
         await AssertStartsAfterAsync(host, total: 2, expected: "1,2", cancellationToken);
 
-        // Unused slots do not add up to a burst.
+        // Unused slots do not add up to a burst. The clock must not move before the worker waits for the next slot.
+        _ = await host.Time.WaitForArmedAsync(Interval, 2, cancellationToken);
         host.Time.Advance(TimeSpan.FromHours(1));
         await host.EnqueueAsync([3, 4], cancellationToken);
         await host.Recorder.WaitForAsync(3, cancellationToken);
@@ -99,7 +100,8 @@ public sealed class QueueRateLimitTests
         await host.EnqueueAsync([1, 2], cancellationToken);
         await host.StartAsync(cancellationToken);
 
-        var delay = await host.Time.WaitForFirstDelayAsync(cancellationToken);
+        // Waits for whatever is armed first, also a shortened delay.
+        var delay = await host.Time.WaitForArmedAsync(Timeout.InfiniteTimeSpan, 0, cancellationToken);
 
         _ = await Assert.That(delay).IsEqualTo(Interval);
     }
@@ -112,16 +114,18 @@ public sealed class QueueRateLimitTests
         await using var host = TestHost.Create(c =>
             c.AddQueue<Job, Consumer>(o => o.UseLifo().UseRateLimit(1, Interval))
         );
-        await host.EnqueueAsync([1], cancellationToken);
+        await host.EnqueueAsync([1, 2], cancellationToken);
         await host.StartAsync(cancellationToken);
         await host.Recorder.WaitForAsync(1, cancellationToken);
-        await host.Time.WaitForTimerAsync(Interval, cancellationToken);
-        await host.EnqueueAsync([2, 3], cancellationToken);
+        _ = await host.Time.WaitForArmedAsync(Interval, 1, cancellationToken);
+        await host.EnqueueAsync([3], cancellationToken);
+        // The clock must not move before the woken worker has armed its timer again.
+        _ = await host.Time.WaitForArmedAsync(Interval, 2, cancellationToken);
 
         host.Time.Advance(Interval);
         await host.Recorder.WaitForAsync(2, cancellationToken);
 
-        _ = await Assert.That(host.Recorder.Ids).IsEqualTo("1,3");
+        _ = await Assert.That(host.Recorder.Ids).IsEqualTo("2,3");
     }
 
     [Test]
@@ -169,15 +173,17 @@ public sealed class QueueRateLimitTests
         await host.EnqueueAsync([1, 2], cancellationToken);
         await host.StartAsync(cancellationToken);
         await host.Recorder.WaitForAsync(1, cancellationToken);
-        await host.Time.WaitForTimerAsync(Interval, cancellationToken);
+        _ = await host.Time.WaitForArmedAsync(Interval, 1, cancellationToken);
 
         var stop = host.StopAsync(cancellationToken);
         await host.Time.WaitForTimerAsync(TimeSpan.FromMinutes(1), cancellationToken);
+        // The stop wakes the worker; the clock must not move before it has armed its timer again.
+        _ = await host.Time.WaitForArmedAsync(Interval, 2, cancellationToken);
         host.Time.Advance(Interval - Tick);
         _ = await Assert.That(stop.IsCompleted).IsFalse();
         _ = await Assert.That(host.Recorder.Entries.Count).IsEqualTo(1);
         host.Time.Advance(Tick);
-        await stop;
+        await stop.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
 
         _ = await Assert.That(host.Recorder.Entries.Count).IsEqualTo(2);
         _ = await Assert
@@ -204,7 +210,7 @@ public sealed class QueueRateLimitTests
         _ = gate.Release(2);
         await host.Time.WaitForTimerAsync(TimeSpan.FromSeconds(9), cancellationToken);
         host.Time.Advance(TimeSpan.FromSeconds(9));
-        await stop;
+        await stop.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
 
         _ = await Assert.That(host.Recorder.Ids).IsEqualTo("1,2");
     }

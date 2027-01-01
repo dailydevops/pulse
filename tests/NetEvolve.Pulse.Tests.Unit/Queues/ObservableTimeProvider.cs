@@ -10,23 +10,34 @@ internal sealed class ObservableTimeProvider : FakeTimeProvider, IDisposable
 {
     private readonly ConcurrentDictionary<ITimer, DateTimeOffset> _due = new();
     private readonly SemaphoreSlim _changed = new(0);
-    private TimeSpan? _firstDelay;
-
-    /// <summary>The delay of the first timer that was armed with a finite one.</summary>
-    public async Task<TimeSpan> WaitForFirstDelayAsync(CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        return await _changed.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken)
-            ? _firstDelay!.Value
-            : throw new TimeoutException("No timer was armed.");
-    }
+    private readonly ConcurrentQueue<TimeSpan> _armed = new();
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         var timer = new ObservedTimer(this, base.CreateTimer(callback, state, dueTime, period));
         Track(timer, dueTime);
         return timer;
+    }
+
+    /// <summary>
+    /// Waits until finite timers with exactly this delay were armed <paramref name="count"/> times and returns the
+    /// delay of the first finite timer. With a count of zero any finite timer will do. Tells a timer that was armed again apart from the one it replaces.
+    /// </summary>
+    public async Task<TimeSpan> WaitForArmedAsync(TimeSpan delay, int count, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        while (count == 0 ? _armed.IsEmpty : _armed.Count(x => x == delay) < count)
+        {
+            if (!await _changed.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken))
+            {
+                throw new TimeoutException($"No {count}. timer of {delay} was armed, got {string.Join(", ", _armed)}.");
+            }
+        }
+
+        _ = _armed.TryPeek(out var first);
+
+        return first;
     }
 
     public async Task WaitForTimerAsync(TimeSpan dueIn, CancellationToken cancellationToken)
@@ -53,7 +64,7 @@ internal sealed class ObservableTimeProvider : FakeTimeProvider, IDisposable
             return;
         }
 
-        _firstDelay ??= dueTime;
+        _armed.Enqueue(dueTime);
         _due[timer] = GetUtcNow() + dueTime;
         _ = _changed.Release();
     }
