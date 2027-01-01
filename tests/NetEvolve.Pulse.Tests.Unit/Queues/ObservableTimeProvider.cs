@@ -10,6 +10,17 @@ internal sealed class ObservableTimeProvider : FakeTimeProvider, IDisposable
 {
     private readonly ConcurrentDictionary<ITimer, DateTimeOffset> _due = new();
     private readonly SemaphoreSlim _changed = new(0);
+    private TimeSpan? _firstDelay;
+
+    /// <summary>The delay of the first timer that was armed with a finite one.</summary>
+    public async Task<TimeSpan> WaitForFirstDelayAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return await _changed.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken)
+            ? _firstDelay!.Value
+            : throw new TimeoutException("No timer was armed.");
+    }
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
@@ -42,6 +53,7 @@ internal sealed class ObservableTimeProvider : FakeTimeProvider, IDisposable
             return;
         }
 
+        _firstDelay ??= dueTime;
         _due[timer] = GetUtcNow() + dueTime;
         _ = _changed.Release();
     }

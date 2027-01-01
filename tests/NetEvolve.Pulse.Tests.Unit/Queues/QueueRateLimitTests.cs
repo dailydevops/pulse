@@ -88,6 +88,23 @@ public sealed class QueueRateLimitTests
     }
 
     [Test]
+    public async Task Wait_DoesNotShrinkWhileTheWallClockMoves(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>(o => o.UseRateLimit(1, Interval)));
+        // Every reading of the wall clock is later than the one before. A timer that is shorter than the rest of
+        // the interval is truncated to whole milliseconds and ends too early, down to a busy wait.
+        host.Time.AutoAdvanceAmount = TimeSpan.FromMicroseconds(100);
+        await host.EnqueueAsync([1, 2], cancellationToken);
+        await host.StartAsync(cancellationToken);
+
+        var delay = await host.Time.WaitForFirstDelayAsync(cancellationToken);
+
+        _ = await Assert.That(delay).IsEqualTo(Interval);
+    }
+
+    [Test]
     public async Task Lifo_ChoosesTheItemWhenTheSlotIsFree(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

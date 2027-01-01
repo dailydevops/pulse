@@ -227,7 +227,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            DateTimeOffset? wake;
+            TimeSpan delay;
             TaskCompletionSource changed;
 
             lock (_lock)
@@ -254,11 +254,15 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
                     return (false, default!);
                 }
 
-                wake = _delayed.Count > 0 ? _delayed.Min!.DueAt : null;
+                // The time may already have passed; the timer then completes right away.
+                delay =
+                    _delayed.Count > 0
+                        ? Cap(_delayed.Min!.DueAt - _timeProvider.GetUtcNow())
+                        : Timeout.InfiniteTimeSpan;
                 changed = _changed;
             }
 
-            await WaitAsync(changed, wake, cancellationToken).ConfigureAwait(false);
+            await WaitAsync(changed, delay, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -291,20 +295,13 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
 
             // Timers only know whole milliseconds; rounding down would wake too early.
             var rounded = TimeSpan.FromMilliseconds(Math.Ceiling(Cap(remaining).TotalMilliseconds));
-            await WaitAsync(changed, _timeProvider.GetUtcNow() + rounded, cancellationToken).ConfigureAwait(false);
+            await WaitAsync(changed, rounded, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private async Task WaitAsync(
-        TaskCompletionSource changed,
-        DateTimeOffset? wake,
-        CancellationToken cancellationToken
-    )
+    private async Task WaitAsync(TaskCompletionSource changed, TimeSpan delay, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-
-        // The time may already have passed; the timer then completes right away.
-        var delay = wake is { } until ? Cap(until - _timeProvider.GetUtcNow()) : Timeout.InfiniteTimeSpan;
 
         var signaled = changed.Task;
         using var timerCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
