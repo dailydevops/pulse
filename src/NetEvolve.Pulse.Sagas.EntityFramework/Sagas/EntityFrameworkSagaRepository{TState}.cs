@@ -1,6 +1,7 @@
 namespace NetEvolve.Pulse.Sagas;
 
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -149,14 +150,15 @@ public sealed class EntityFrameworkSagaRepository<TState> : ISagaRepository<TSta
                 {
                     _ = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
                 }
-                catch (DbUpdateConcurrencyException)
+                catch (DbUpdateConcurrencyException exception)
                 {
                     // Removing a missing saga is not an error, so only a record that still exists is a failure.
                     context.ChangeTracker.Clear();
 
                     if (await FindAsync(context, correlationId, cancellationToken).ConfigureAwait(false) is not null)
                     {
-                        throw;
+                        // Not "throw;", which compiles to a branch no test can reach after an await.
+                        ExceptionDispatchInfo.Capture(exception).Throw();
                     }
                 }
             }
