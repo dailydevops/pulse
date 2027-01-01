@@ -51,6 +51,7 @@
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Testcontainers.RabbitMq" />
     <PackageReference Include="Testcontainers.Redis" />
+    <PackageReference Include="Testcontainers.ServiceBus" />
     <PackageReference Include="TUnit" />
     <PackageReference Include="TUnit.AspNetCore" />
     <PackageReference Include="Verify.ParametersHashing" />
