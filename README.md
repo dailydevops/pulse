@@ -43,7 +43,7 @@ NetEvolve Pulse delivers a high-performance CQRS mediator with an interceptor-en
 
 #### Transport
 
-- **NetEvolve.Pulse.AzureQueueStorage** — Azure Queue Storage transport for the outbox pattern with connection string and managed identity support ([src/NetEvolve.Pulse.AzureQueueStorage/README.md](src/NetEvolve.Pulse.AzureQueueStorage/README.md))
+- **NetEvolve.Pulse.AzureQueueStorage** — Azure Queue Storage transport for the outbox pattern with connection string and managed identity support, and broker queues ([src/NetEvolve.Pulse.AzureQueueStorage/README.md](src/NetEvolve.Pulse.AzureQueueStorage/README.md))
 - **NetEvolve.Pulse.AzureServiceBus** — Azure Service Bus transport for the outbox pattern with dynamic topic routing and managed identity support, and broker queues ([src/NetEvolve.Pulse.AzureServiceBus/README.md](src/NetEvolve.Pulse.AzureServiceBus/README.md))
 - **NetEvolve.Pulse.Dapr** — Dapr pub/sub transport for the outbox pattern, publishing messages to any Dapr-supported broker via `DaprClient` ([src/NetEvolve.Pulse.Dapr/README.md](src/NetEvolve.Pulse.Dapr/README.md))
 - **NetEvolve.Pulse.Kafka** — Apache Kafka transport for the outbox pattern via the Confluent.Kafka producer ([src/NetEvolve.Pulse.Kafka/README.md](src/NetEvolve.Pulse.Kafka/README.md))
@@ -71,7 +71,7 @@ NetEvolve Pulse delivers a high-performance CQRS mediator with an interceptor-en
 - **Stream queries** via `IStreamQueryHandler<TQuery, TResponse>` and `StreamQueryAsync`, exposed over HTTP with `MapStreamQuery`, over SignalR with `MapStreamQueryHub`, and over gRPC with `MapStreamQueryGrpc`
 - **Outbox pattern** with background processor for reliable event delivery via `AddOutbox()`
 - **In-process queues** via `IQueueHandler<TItem>` with FIFO, LIFO, delayed and deduplicating processing (see [In-Process Queues](src/NetEvolve.Pulse/README.md#in-process-queues))
-- **Broker queues**: the same `IQueueHandler<TItem>` on RabbitMQ or Azure Service Bus, across processes and restarts (see [Broker Queues](src/NetEvolve.Pulse/README.md#broker-queues) for the disciplines per provider)
+- **Broker queues**: the same `IQueueHandler<TItem>` on RabbitMQ, Azure Service Bus or Azure Queue Storage, across processes and restarts (see [Broker Queues](src/NetEvolve.Pulse/README.md#broker-queues) for the disciplines per provider)
 - **Inspector endpoints** for operations: `MapOutboxInspector`, `MapAuditInspector`, and `MapCommandDeadLetterInspector` expose outbox messages, the audit trail, and command dead letters
 - **Audit trail, command dead letter store, and idempotency** to record handled messages, keep failed commands for replay, and enforce at-most-once command execution through persistence providers
 - **NativeAOT and trimming compatibility** for the core mediator pipeline, verified on every pull request (see [NativeAOT and Trimming](src/NetEvolve.Pulse/README.md#nativeaot-and-trimming))
