@@ -33,9 +33,9 @@
     <PackageVersion Include="MySql.Data" Version="26.10.0" />
     <PackageVersion Include="NetEvolve.CodeBuilder" Version="2.0.0" />
     <PackageVersion Include="NetEvolve.Extensions.TUnit" Version="3.5.658" />
-    <PackageVersion Include="NetEvolve.Http.Correlation.Abstractions" Version="3.3.286" />
-    <PackageVersion Include="NetEvolve.Http.Correlation.AspNetCore" Version="3.3.286" />
-    <PackageVersion Include="NetEvolve.Http.Correlation.TestGenerator" Version="3.3.286" />
+    <PackageVersion Include="NetEvolve.Http.Correlation.Abstractions" Version="4.3.2" />
+    <PackageVersion Include="NetEvolve.Http.Correlation.AspNetCore" Version="4.3.2" />
+    <PackageVersion Include="NetEvolve.Http.Correlation.TestGenerator" Version="4.3.2" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageVersion Include="Polly.Core" Version="8.9.1" />
     <PackageVersion Include="RabbitMQ.Client" Version="7.3.1" />
