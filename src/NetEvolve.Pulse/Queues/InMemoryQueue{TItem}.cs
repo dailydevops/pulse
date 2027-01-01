@@ -293,9 +293,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
                 changed = _changed;
             }
 
-            // Timers only know whole milliseconds; rounding down would wake too early.
-            var rounded = TimeSpan.FromMilliseconds(Math.Ceiling(Cap(remaining).TotalMilliseconds));
-            await WaitAsync(changed, rounded, cancellationToken).ConfigureAwait(false);
+            await WaitAsync(changed, Cap(remaining), cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -436,9 +434,12 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
 
     protected static InvalidOperationException Stopping() => new($"The queue of '{typeof(TItem)}' is shutting down.");
 
-    // Limits a duration to what a single timer accepts.
+    // Limits a duration to what a single timer accepts. Timers only know whole milliseconds and truncate: rounding
+    // up keeps them from ending too early, and a fraction of a millisecond from becoming a busy wait.
     protected internal static TimeSpan Cap(TimeSpan duration) =>
-        TimeSpan.FromTicks(Math.Clamp(duration.Ticks, 0, MaxTimer.Ticks));
+        TimeSpan.FromMilliseconds(
+            Math.Ceiling(TimeSpan.FromTicks(Math.Clamp(duration.Ticks, 0, MaxTimer.Ticks)).TotalMilliseconds)
+        );
 
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 

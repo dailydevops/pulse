@@ -13,6 +13,29 @@ using TUnit.Core;
 public sealed class QueueStoreTests
 {
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Delayed_ByAFractionOfAMillisecond_ArmsAWholeMillisecond(
+        bool lifo,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>(o => _ = lifo ? o.UseLifo() : o));
+        await host.EnqueueDelayedAsync(1, TimeSpan.FromMicroseconds(500), cancellationToken);
+        await host.StartAsync(cancellationToken);
+
+        // The clock must not move before the worker has armed its timer. Timers truncate to whole milliseconds,
+        // so a shorter one ends right away and the worker spins.
+        var armed = await host.Time.WaitForArmedAsync(Timeout.InfiniteTimeSpan, 0, cancellationToken);
+        _ = await Assert.That(armed).IsEqualTo(TimeSpan.FromMilliseconds(1));
+
+        host.Time.Advance(armed);
+        await host.Recorder.WaitForAsync(1, cancellationToken);
+    }
+
+    [Test]
     [Arguments(0)]
     [Arguments(1)]
     [Arguments(2)]
