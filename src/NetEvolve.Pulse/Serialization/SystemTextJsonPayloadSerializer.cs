@@ -52,7 +52,11 @@ internal sealed class SystemTextJsonPayloadSerializer : IPayloadSerializer
     /// <inheritdoc />
     public T? Deserialize<T>(byte[] payload) => JsonSerializer.Deserialize(payload, GetTypeInfo<T>());
 
+#if NET11_0_OR_GREATER
+    private JsonTypeInfo<T> GetTypeInfo<T>() => _options.GetTypeInfo<T>();
+#else
     private JsonTypeInfo<T> GetTypeInfo<T>() => (JsonTypeInfo<T>)_options.GetTypeInfo(typeof(T));
+#endif
 
     [UnconditionalSuppressMessage(
         "Trimming",

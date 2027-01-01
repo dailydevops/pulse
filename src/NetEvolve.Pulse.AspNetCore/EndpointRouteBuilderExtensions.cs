@@ -3,6 +3,7 @@ namespace NetEvolve.Pulse;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -19,13 +20,6 @@ using Microsoft.Net.Http.Headers;
 using NetEvolve.Pulse.Extensibility;
 using NetEvolve.Pulse.Internals;
 using HttpJsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
-#if NET10_0_OR_GREATER
-using System.Runtime.CompilerServices;
-#endif
-
-#if !NET10_0_OR_GREATER
-using Microsoft.AspNetCore.Http.Features;
-#endif
 
 /// <summary>
 /// Provides extension methods for <see cref="IEndpointRouteBuilder"/> to map Pulse mediator
@@ -37,11 +31,6 @@ public static class EndpointRouteBuilderExtensions
     private const string SseContentType = "text/event-stream";
 
     private static readonly byte[] NdjsonNewLine = [(byte)'\n'];
-
-#if !NET10_0_OR_GREATER
-    private static readonly byte[] SseDataPrefix = Encoding.UTF8.GetBytes("data: ");
-    private static readonly byte[] SseSuffix = Encoding.UTF8.GetBytes("\n\n");
-#endif
 
     /// <summary>
     /// Maps a command to an HTTP endpoint. The command is bound as described in the remarks,
@@ -362,23 +351,9 @@ public static class EndpointRouteBuilderExtensions
                         );
                 }
 
-#if NET10_0_OR_GREATER
                 // Pre-serialized strings take the raw path of ServerSentEventsResult, so every TFM writes
                 // the same single-line JSON text per event.
                 return TypedResults.ServerSentEvents(SerializeItemsAsync(items, jsonOptions, cancellationToken));
-#else
-                // Mirror ServerSentEventsResult on .NET 10: no caching, no compression, no buffering.
-                var response = request.HttpContext.Response;
-                response.Headers.CacheControl = "no-cache,no-store";
-                response.Headers.Pragma = "no-cache";
-                response.Headers.ContentEncoding = "identity";
-                request.HttpContext.Features.GetRequiredFeature<IHttpResponseBodyFeature>().DisableBuffering();
-
-                return TypedResults.Stream(
-                    ExecuteStreamReadServerSentEvents(items, jsonOptions, cancellationToken),
-                    contentType: SseContentType
-                );
-#endif
             }
         );
 
@@ -450,7 +425,11 @@ public static class EndpointRouteBuilderExtensions
         var options = httpContext
             .RequestServices.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>()
             .Value.SerializerOptions;
+#if NET11_0_OR_GREATER
+        var properties = options.GetTypeInfo<TCommand>().Properties;
+#else
         var properties = options.GetTypeInfo(typeof(TCommand)).Properties;
+#endif
 
         JsonObject? json = null;
         foreach (var (key, value) in routeValues)
@@ -606,7 +585,6 @@ public static class EndpointRouteBuilderExtensions
         return range.MediaType.Equals(mediaType, StringComparison.OrdinalIgnoreCase) ? 2 : -1;
     }
 
-#if NET10_0_OR_GREATER
     private static async IAsyncEnumerable<string> SerializeItemsAsync<TResponse>(
         IAsyncEnumerable<TResponse> items,
         IOptions<HttpJsonOptions> jsonOptions,
@@ -620,31 +598,6 @@ public static class EndpointRouteBuilderExtensions
             yield return PulseStreamJsonOptions.Serialize(item, jsonOptions);
         }
     }
-#else
-    private static Func<Stream, Task> ExecuteStreamReadServerSentEvents<TResponse>(
-        IAsyncEnumerable<TResponse> items,
-        IOptions<HttpJsonOptions> jsonOptions,
-        CancellationToken cancellationToken
-    ) =>
-        async outputStream =>
-        {
-            try
-            {
-                await foreach (var item in items.WithCancellation(cancellationToken).ConfigureAwait(false))
-                {
-                    await outputStream.WriteAsync(SseDataPrefix, cancellationToken).ConfigureAwait(false);
-                    var bytes = PulseStreamJsonOptions.SerializeToUtf8Bytes(item, jsonOptions);
-                    await outputStream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
-                    await outputStream.WriteAsync(SseSuffix, cancellationToken).ConfigureAwait(false);
-                    await outputStream.FlushAsync(cancellationToken).ConfigureAwait(false);
-                }
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                // Client disconnected cleanly; do not re-throw.
-            }
-        };
-#endif
 
     private static Func<Stream, Task> ExecuteStreamReadNdjson<TResponse>(
         IAsyncEnumerable<TResponse> items,

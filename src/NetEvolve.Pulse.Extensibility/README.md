@@ -301,7 +301,7 @@ services.AddPulse(config =>
 
 ## Requirements
 
-- .NET 8.0, .NET 9.0, or .NET 10.0
+- .NET 10.0 or .NET 11.0
 - Suitable for ASP.NET Core, console, worker, and library projects
 - OpenTelemetry packages required when using `AddActivityAndMetrics()` through Pulse
 

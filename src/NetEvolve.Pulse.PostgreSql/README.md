@@ -232,7 +232,7 @@ Operations use stored functions with:
 
 ## Requirements
 
-- .NET 8.0, .NET 9.0, or .NET 10.0
+- .NET 10.0 or .NET 11.0
 - PostgreSQL 12 or later
 - `Npgsql` for database connectivity
 - `Microsoft.Extensions.Hosting` for the background processor

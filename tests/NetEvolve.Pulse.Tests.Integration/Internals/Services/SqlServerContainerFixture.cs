@@ -85,7 +85,9 @@ public sealed class SqlServerContainerFixture : IAsyncDisposable, IAsyncInitiali
 
         var message =
             $"[SqlServerContainerFixture] SQL Server container crashed during startup (attempt {attempt}/{MaxStartAttempts}, {TestHelper.TargetFramework}), starting a new one.";
-        await Console.Error.WriteLineAsync($"{message}{Environment.NewLine}{ex.Message}").ConfigureAwait(false);
+        await Console
+            .Error.WriteLineAsync($"{message}{Environment.NewLine}{ex.Message}".AsMemory(), cancellationToken)
+            .ConfigureAwait(false);
 
         var summary = Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY");
         if (!string.IsNullOrEmpty(summary))

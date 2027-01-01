@@ -42,7 +42,11 @@ internal static class PulseStreamJsonOptions
     private static JsonTypeInfo ResolveTypeInfo<T>(T item, IOptions<HttpJsonOptions> jsonOptions)
     {
         var options = DerivedOptions.GetValue(jsonOptions.Value.SerializerOptions, Create);
+#if NET11_0_OR_GREATER
+        JsonTypeInfo typeInfo = options.GetTypeInfo<T>();
+#else
         var typeInfo = options.GetTypeInfo(typeof(T));
+#endif
 
         // Same rule as TypedResults.Ok and ServerSentEventsResult: fall back to the runtime type unless the
         // declared contract already covers every possible runtime type.

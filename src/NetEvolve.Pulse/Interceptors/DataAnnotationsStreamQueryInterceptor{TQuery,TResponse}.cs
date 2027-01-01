@@ -47,19 +47,33 @@ internal sealed class DataAnnotationsStreamQueryInterceptor<TQuery, TResponse>
 
         ArgumentNullException.ThrowIfNull(handler);
 
+#if !NET11_0_OR_GREATER
         var validationContext = new ValidationContext(request);
         var results = new List<ValidationResult>();
 
         if (!Validator.TryValidateObject(request, validationContext, results, validateAllProperties: true))
         {
-            var memberNames = results.SelectMany(r => r.MemberNames).Distinct(StringComparer.Ordinal);
-            var errorMessage = string.Join(Environment.NewLine, results.Select(r => r.ErrorMessage));
-            throw new ValidationException(new ValidationResult(errorMessage, memberNames), null, request);
+            throw CreateException(request, results);
         }
 
+#endif
         return HandleCoreAsync(request, handler, cancellationToken);
     }
 
+    private static ValidationException CreateException(TQuery request, List<ValidationResult> results)
+    {
+        var memberNames = results.SelectMany(r => r.MemberNames).Distinct(StringComparer.Ordinal);
+        var errorMessage = string.Join(Environment.NewLine, results.Select(r => r.ErrorMessage));
+        return new ValidationException(new ValidationResult(errorMessage, memberNames), null, request);
+    }
+
+#if NET11_0_OR_GREATER
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2026:RequiresUnreferencedCode",
+        Justification = "Only registered through DataAnnotationsExtensions.AddDataAnnotations, which carries RequiresUnreferencedCode and surfaces the requirement to the caller. NativeAotInterceptorExtensions only closes this interceptor for an existing open-generic registration from AddDataAnnotations."
+    )]
+#endif
     private static async IAsyncEnumerable<TResponse> HandleCoreAsync(
         TQuery request,
         Func<TQuery, CancellationToken, IAsyncEnumerable<TResponse>> handler,
@@ -68,6 +82,27 @@ internal sealed class DataAnnotationsStreamQueryInterceptor<TQuery, TResponse>
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+#if NET11_0_OR_GREATER
+        // Asynchronous validation rules can only run once the stream is enumerated.
+        var validationContext = new ValidationContext(request);
+        var results = new List<ValidationResult>();
+
+        if (
+            !await Validator
+                .TryValidateObjectAsync(
+                    request,
+                    validationContext,
+                    results,
+                    validateAllProperties: true,
+                    cancellationToken
+                )
+                .ConfigureAwait(false)
+        )
+        {
+            throw CreateException(request, results);
+        }
+
+#endif
         await foreach (
             var item in handler(request, cancellationToken).WithCancellation(cancellationToken).ConfigureAwait(false)
         )

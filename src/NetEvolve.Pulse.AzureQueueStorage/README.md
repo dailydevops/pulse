@@ -178,7 +178,7 @@ The envelope is serialized with the `JsonSerializerOptions` configured through `
 
 ## Requirements
 
-- .NET 8.0, .NET 9.0, or .NET 10.0
+- .NET 10.0 or .NET 11.0
 - An Azure Storage account, or the Azurite emulator
 - `Azure.Storage.Queues` and `Azure.Identity` (installed as dependencies)
 

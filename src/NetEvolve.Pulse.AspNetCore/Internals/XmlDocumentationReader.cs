@@ -146,7 +146,7 @@ internal static class XmlDocumentationReader
             name = name[..parameters];
         }
 
-        name = name[(name.LastIndexOf('.') + 1)..];
+        name = name[(name.AsSpan().LastIndexOf('.') + 1)..];
 
         var arity = name.IndexOf('`', StringComparison.Ordinal);
         return arity >= 0 ? name[..arity] : name;

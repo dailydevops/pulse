@@ -49,7 +49,15 @@ internal sealed class DataAnnotationsRequestInterceptor<TRequest, TResponse> : I
         var validationContext = new ValidationContext(request);
         var results = new List<ValidationResult>();
 
-        if (!Validator.TryValidateObject(request, validationContext, results, validateAllProperties: true))
+#if NET11_0_OR_GREATER
+        var isValid = await Validator
+            .TryValidateObjectAsync(request, validationContext, results, validateAllProperties: true, cancellationToken)
+            .ConfigureAwait(false);
+#else
+        var isValid = Validator.TryValidateObject(request, validationContext, results, validateAllProperties: true);
+#endif
+
+        if (!isValid)
         {
             var memberNames = results.SelectMany(r => r.MemberNames).Distinct(StringComparer.Ordinal);
             var errorMessage = string.Join(Environment.NewLine, results.Select(r => r.ErrorMessage));

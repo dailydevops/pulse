@@ -172,10 +172,12 @@ public static class OutboxEventTypeResolver
         public override string? Namespace => NamespaceLength > 0 ? _fullName[..NamespaceLength] : null;
 
         private int NamespaceLength =>
-            _fullName.LastIndexOf(
-                '.',
-                _fullName.IndexOf('[', StringComparison.Ordinal) is var b and >= 0 ? b : _fullName.Length - 1
-            );
+            _fullName
+                .AsSpan(
+                    0,
+                    _fullName.IndexOf('[', StringComparison.Ordinal) is var b and >= 0 ? b + 1 : _fullName.Length
+                )
+                .LastIndexOf('.');
 
         public override bool Equals(Type? o) => o is UnresolvableEventType other && other._typeName == _typeName;
 

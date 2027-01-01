@@ -94,7 +94,7 @@ NetEvolve Pulse delivers a high-performance CQRS mediator with an interceptor-en
 
 ### Prerequisites
 
-- [.NET SDK 10.0](https://dotnet.microsoft.com/download) or higher (solution also targets .NET 8 and .NET 9)
+- [.NET SDK 11.0](https://dotnet.microsoft.com/download) or higher (solution targets .NET 10 and .NET 11)
 - [Git](https://git-scm.com/) for source control
 - [Visual Studio Code](https://code.visualstudio.com/) or [Visual Studio 2022](https://visualstudio.microsoft.com/) for development
 

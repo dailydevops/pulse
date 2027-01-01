@@ -335,7 +335,7 @@ Choose a value well above the longest expected dispatch. A dispatch that runs lo
 
 ## Requirements
 
-- .NET 8.0, .NET 9.0, or .NET 10.0
+- .NET 10.0 or .NET 11.0
 - Entity Framework Core 8.0+ with your chosen database provider
 - `Microsoft.Extensions.DependencyInjection` for service registration
 - `Microsoft.Extensions.Hosting` for the background processor

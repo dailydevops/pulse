@@ -93,7 +93,7 @@ services.AddPulse(c => c.AddHttpCorrelationEnrichment());
 
 ## Requirements
 
-- .NET 8.0, .NET 9.0, or .NET 10.0
+- .NET 10.0 or .NET 11.0
 - `Microsoft.Extensions.DependencyInjection.Abstractions` for `IServiceProvider` extensions
 - `NetEvolve.Http.Correlation.Abstractions` for `IHttpCorrelationAccessor`
 - A compatible `NetEvolve.Http.Correlation.*` implementation package to register `IHttpCorrelationAccessor`

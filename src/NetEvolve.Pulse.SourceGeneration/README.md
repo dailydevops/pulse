@@ -234,7 +234,7 @@ Under NativeAOT, each call registers closed variants of the built-in interceptor
 
 ## Requirements
 
-- .NET 8.0, .NET 9.0, or .NET 10.0
+- .NET 10.0 or .NET 11.0
 - `NetEvolve.Pulse.Extensibility` package for the handler interfaces and the `[PulseHandler]`, `[PulseHandler<TMessage>]` and `[PulseGenericHandler]` attributes (namespace `NetEvolve.Pulse.Extensibility.Attributes`)
 
 ## Related Packages
