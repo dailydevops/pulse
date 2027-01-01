@@ -149,7 +149,7 @@ Every delivery counts against the max delivery count, including an item that a c
 
 ## Requirements
 
-- .NET 8.0, .NET 9.0, or .NET 10.0
+- .NET 10.0 or .NET 11.0
 - An Azure Service Bus namespace, or a local emulator connection string
 - `Azure.Messaging.ServiceBus` and `Azure.Identity` (installed as dependencies)
 

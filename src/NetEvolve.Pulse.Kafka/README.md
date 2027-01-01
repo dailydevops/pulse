@@ -102,7 +102,7 @@ services.AddPulse(config => config.AddOutbox().UseKafkaTransport(options => opti
 
 ## Requirements
 
-- .NET 8.0, .NET 9.0, or .NET 10.0
+- .NET 10.0 or .NET 11.0
 - An Apache Kafka cluster reachable from the application
 - `IProducer<string, string>` and `IAdminClient` from `Confluent.Kafka`, registered by the caller
 

@@ -552,7 +552,7 @@ A later `0.x` release makes the semantic convention units the default.
 
 ## NativeAOT and Trimming
 
-All Pulse runtime packages are built with `IsAotCompatible` enabled, so the trim and NativeAOT analyzers run on every build. The core mediator pipeline (`AddPulse`, handler registration through `NetEvolve.Pulse.SourceGeneration` or the generic `Add*Handler<,>` methods, `SendAsync`, `QueryAsync`, `StreamQueryAsync` and `PublishAsync`) is trim- and NativeAOT-safe. This is verified on every pull request by publishing and running the `samples/NetEvolve.Pulse.Xample.Aot` smoke application with NativeAOT for `net8.0`, `net9.0` and `net10.0`. It covers commands, queries, stream queries and events, open-generic handlers and interceptors, value-type and `Void` requests through the built-in interceptors, the outbox event type round-trip and the payload serializer setup below.
+All Pulse runtime packages are built with `IsAotCompatible` enabled, so the trim and NativeAOT analyzers run on every build. The core mediator pipeline (`AddPulse`, handler registration through `NetEvolve.Pulse.SourceGeneration` or the generic `Add*Handler<,>` methods, `SendAsync`, `QueryAsync`, `StreamQueryAsync` and `PublishAsync`) is trim- and NativeAOT-safe. This is verified on every pull request by publishing and running the `samples/NetEvolve.Pulse.Xample.Aot` smoke application with NativeAOT for `net10.0` and `net11.0`. It covers commands, queries, stream queries and events, open-generic handlers and interceptors, value-type and `Void` requests through the built-in interceptors, the outbox event type round-trip and the payload serializer setup below.
 
 ### Value-Type Requests Under NativeAOT
 
@@ -595,7 +595,7 @@ The following public APIs carry `[RequiresUnreferencedCode]` (and `[RequiresDyna
 | API | Package | Annotations | Reason |
 | --- | --- | --- | --- |
 | `AddHandlersFromAssembly`, `AddHandlersFromAssemblies`, `AddInterceptorsFromAssembly` and the other assembly scanning methods | `NetEvolve.Pulse` | RUC, RDC | Enumerate assembly types and close generic types at runtime. Use the source generator instead. |
-| `AddDataAnnotations` | `NetEvolve.Pulse` | RUC | `Validator.TryValidateObject` reflects over the properties and attributes of the validated types. |
+| `AddDataAnnotations` | `NetEvolve.Pulse` | RUC | `Validator.TryValidateObject` (`TryValidateObjectAsync` on .NET 11, which also runs asynchronous validation rules) reflects over the properties and attributes of the validated types. |
 | `ICommandDeadLetterManagement.ReplayAsync` and `CommandDeadLetterReplayDispatcher.ReplayAsync` (all providers) | `NetEvolve.Pulse.Extensibility`, providers | RUC, RDC | Resolve the persisted command type by name and dispatch it through `MakeGenericMethod`. |
 | `MapCommand`, `MapQuery`, `MapStreamQuery` | `NetEvolve.Pulse.AspNetCore` | RUC, RDC | Build request delegates with `RequestDelegateFactory` over the application's request types. |
 | `MapOutboxInspector`, `MapAuditInspector`, `MapCommandDeadLetterInspector` | `NetEvolve.Pulse.AspNetCore` | RUC, RDC | Build request delegates with `RequestDelegateFactory`. Their responses use the application's `HttpJsonOptions` with the internal source-generated `PulseInspectorJsonSerializerContext` appended as fallback resolver, so they need no reflection. Enums are written as numbers unless the application registers a converter such as `JsonStringEnumConverter<TEnum>`. |
@@ -612,13 +612,13 @@ Pulse suppresses a trim warning only where the reflected value is used safely:
 ### Known Limitations
 
 * The DI container cannot close open-generic services over value types under NativeAOT, so requests with a value-type request or response type, including `Void` for commands without a result, cannot resolve open-generic interceptors directly. For handlers registered by `NetEvolve.Pulse.SourceGeneration`, the generated method registers closed variants of the built-in interceptors of `NetEvolve.Pulse` (see [Value-Type Requests Under NativeAOT](#value-type-requests-under-nativeaot)). Open-generic interceptors of other packages, such as `AddFluentValidation` or `AddHttpCorrelationEnrichment`, or of the application still fail for these requests. Use reference-type responses for such requests, or register closed interceptor implementations.
-* `MapStreamQueryHub` and `PulseStreamHub<TQuery, TResponse>` build without trim or AOT warnings, but SignalR itself is not supported under NativeAOT on .NET 8 and only partially supported on .NET 9 and later. Under NativeAOT, register a source-generated `JsonSerializerContext` for `TQuery` and `TResponse` with the JSON hub protocol, for example `services.AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.TypeInfoResolverChain.Insert(0, AppJsonContext.Default))`, and observe the [SignalR NativeAOT restrictions](https://learn.microsoft.com/aspnet/core/release-notes/aspnetcore-9.0#signalr).
+* `MapStreamQueryHub` and `PulseStreamHub<TQuery, TResponse>` build without trim or AOT warnings, but SignalR itself is only partially supported under NativeAOT. Under NativeAOT, register a source-generated `JsonSerializerContext` for `TQuery` and `TResponse` with the JSON hub protocol, for example `services.AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.TypeInfoResolverChain.Insert(0, AppJsonContext.Default))`, and observe the [SignalR NativeAOT restrictions](https://learn.microsoft.com/aspnet/core/release-notes/aspnetcore-9.0#signalr).
 * `NetEvolve.Pulse.AspNetCore.Grpc` is trim- and NativeAOT-compatible, like gRPC for ASP.NET Core itself. `MapStreamQueryGrpc` carries the `DynamicallyAccessedMembers` requirement of `MapGrpcService`.
 * Provider packages inherit the NativeAOT support of their dependencies. Entity Framework Core, the MongoDB and Cosmos DB drivers, MySql.Data and the Dapr client are not fully NativeAOT-compatible.
 
 ## Requirements
 
-- .NET 8.0, .NET 9.0, or .NET 10.0
+- .NET 10.0 or .NET 11.0
 - ASP.NET Core environment with `Microsoft.Extensions.DependencyInjection`
 - OpenTelemetry packages when using `AddActivityAndMetrics()`
 

@@ -6,12 +6,10 @@ internal static class TestHelper
     {
         get
         {
-#if NET10_0
+#if NET11_0
+            return "net11";
+#elif NET10_0
             return "net10";
-#elif NET9_0
-            return "net9";
-#elif NET8_0
-            return "net8";
 #endif
         }
     }

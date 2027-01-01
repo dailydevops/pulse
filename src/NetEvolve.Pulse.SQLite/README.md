@@ -92,7 +92,7 @@ services.AddPulse(config => config
 
 ## Requirements
 
-- .NET 8.0 or higher (net8.0, net9.0, net10.0 targets)
+- .NET 10.0 or higher (net10.0, net11.0 targets)
 - SQLite database file access or in-memory connection string
 
 ## Related Packages

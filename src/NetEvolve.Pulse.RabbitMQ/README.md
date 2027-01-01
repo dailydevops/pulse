@@ -339,7 +339,7 @@ Channels are rented from a pool of up to `MaxChannelPoolSize` channels and reuse
 
 ## Requirements
 
-- .NET 8.0, .NET 9.0, or .NET 10.0
+- .NET 10.0 or .NET 11.0
 - RabbitMQ 3.8+ (or compatible AMQP 0-9-1 broker) for the transport
 - RabbitMQ 3.10+ for queues, 4.4+ for delayed queue items
 - `RabbitMQ.Client` 7.0+ for async API support

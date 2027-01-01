@@ -20,11 +20,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
     protected readonly TimeProvider _timeProvider;
     private readonly ILogger _logger;
 
-#if NET9_0_OR_GREATER
     protected readonly Lock _lock = new();
-#else
-    protected readonly object _lock = new();
-#endif
 
     protected readonly SortedSet<QueuedItem<TItem>> _ready = new(
         Comparer<QueuedItem<TItem>>.Create(static (x, y) => x.Sequence.CompareTo(y.Sequence))

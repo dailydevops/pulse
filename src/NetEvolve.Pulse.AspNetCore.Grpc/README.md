@@ -132,7 +132,7 @@ app.MapStreamQueryGrpc<OrderStreamService>().RequireAuthorization("ReadOrders");
 
 ## Requirements
 
-- .NET 8.0, .NET 9.0, or .NET 10.0
+- .NET 10.0 or .NET 11.0
 - ASP.NET Core (`Microsoft.AspNetCore.App` framework reference)
 - `Grpc.AspNetCore.Server` (added as a dependency)
 - `services.AddGrpc()` must be called before mapping services

@@ -121,7 +121,7 @@ MySQL does not use schema namespaces in the same way as SQL Server or PostgreSQL
 
 ## Requirements
 
-- .NET 8.0, .NET 9.0, or .NET 10.0
+- .NET 10.0 or .NET 11.0
 - **MySQL 8.0 or later** — Required for `SELECT … FOR UPDATE SKIP LOCKED` support (concurrent polling safety)
 - **`MySql.Data`** — Oracle MySQL Connector/NET
 

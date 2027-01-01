@@ -13,11 +13,6 @@ public static class EventExtensions
     public static Guid ToOutboxId(this IEvent @event)
     {
         ArgumentNullException.ThrowIfNull(@event);
-        return Guid.TryParse(@event.Id, out var parsedId) ? parsedId :
-#if NET9_0_OR_GREATER
-            Guid.CreateVersion7();
-#else
-            Guid.NewGuid();
-#endif
+        return Guid.TryParse(@event.Id, out var parsedId) ? parsedId : Guid.CreateVersion7();
     }
 }

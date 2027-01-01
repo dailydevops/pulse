@@ -48,7 +48,15 @@ internal sealed class DataAnnotationsEventInterceptor<TEvent> : IEventIntercepto
         var context = new ValidationContext(message);
         var results = new List<ValidationResult>();
 
-        if (!Validator.TryValidateObject(message, context, results, validateAllProperties: true) && results.Count > 0)
+#if NET11_0_OR_GREATER
+        var isValid = await Validator
+            .TryValidateObjectAsync(message, context, results, validateAllProperties: true, cancellationToken)
+            .ConfigureAwait(false);
+#else
+        var isValid = Validator.TryValidateObject(message, context, results, validateAllProperties: true);
+#endif
+
+        if (!isValid && results.Count > 0)
         {
             var memberNames = results.SelectMany(r => r.MemberNames).Distinct(StringComparer.Ordinal);
             var errorMessage = string.Join(Environment.NewLine, results.Select(r => r.ErrorMessage));

@@ -442,7 +442,7 @@ This provider uses the canonical outbox schema, making it fully interchangeable 
 
 ## Requirements
 
-- .NET 8.0, .NET 9.0, or .NET 10.0
+- .NET 10.0 or .NET 11.0
 - SQL Server 2016 or later (or Azure SQL Database)
 - `Microsoft.Data.SqlClient` for database connectivity
 - `Microsoft.Extensions.Hosting` for the background processor

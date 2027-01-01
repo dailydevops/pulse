@@ -171,5 +171,9 @@ public sealed class EntityFrameworkSagaRepository<TState> : ISagaRepository<TSta
         CancellationToken cancellationToken
     ) => context.Set<SagaStateEntity>().FindAsync([SagaType, correlationId], cancellationToken);
 
+#if NET11_0_OR_GREATER
+    private JsonTypeInfo<TState> GetTypeInfo() => _serializerOptions.GetTypeInfo<TState>();
+#else
     private JsonTypeInfo<TState> GetTypeInfo() => (JsonTypeInfo<TState>)_serializerOptions.GetTypeInfo(typeof(TState));
+#endif
 }

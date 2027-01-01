@@ -113,7 +113,7 @@ services.AddScoped<IValidator<CreateOrderCommand>, CreateOrderBusinessRulesValid
 
 ## Requirements
 
-- .NET 8.0, .NET 9.0, or .NET 10.0
+- .NET 10.0 or .NET 11.0
 - `FluentValidation` 12.0 or later
 - `NetEvolve.Pulse.Extensibility` for `IRequestInterceptor<,>` and `IMediatorBuilder`
 

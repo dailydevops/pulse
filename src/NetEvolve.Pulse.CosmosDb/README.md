@@ -212,7 +212,7 @@ See [NativeAOT and Trimming](https://github.com/dailydevops/pulse/blob/main/src/
 
 ## Requirements
 
-- .NET 8.0 or higher (net8.0, net9.0, net10.0 targets)
+- .NET 10.0 or higher (net10.0, net11.0 targets)
 - An Azure Cosmos DB for NoSQL account (or the Cosmos DB emulator)
 - `CosmosClient` registered in the dependency injection container
 - An existing database and a container with partition key path `/id`

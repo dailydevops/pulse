@@ -341,7 +341,7 @@ When `AddActivityAndMetrics()` is registered before the Polly policies (so it is
 
 ## Requirements
 
-- .NET 8.0, .NET 9.0, or .NET 10.0
+- .NET 10.0 or .NET 11.0
 - Polly v8.0 or later
 - `Microsoft.Extensions.DependencyInjection` for service registration
 

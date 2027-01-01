@@ -145,7 +145,7 @@ The options are also bound automatically from the `Pulse:Transports:RedisStreams
 
 ## Requirements
 
-- .NET 8.0, .NET 9.0, or .NET 10.0
+- .NET 10.0 or .NET 11.0
 - A Redis server and `StackExchange.Redis` (`IConnectionMultiplexer` registered by the caller)
 
 ## Related Packages

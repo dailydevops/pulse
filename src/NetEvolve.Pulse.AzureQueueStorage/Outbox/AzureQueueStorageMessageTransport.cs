@@ -163,7 +163,11 @@ public sealed class AzureQueueStorageMessageTransport : IMessageTransport, IDisp
             WriteIndented = false,
         };
         options.TypeInfoResolverChain.Add(AzureQueueStorageJsonSerializerContext.Default);
+#if NET11_0_OR_GREATER
+        return options.GetTypeInfo<AzureQueueStorageEnvelope>();
+#else
         return (JsonTypeInfo<AzureQueueStorageEnvelope>)options.GetTypeInfo(typeof(AzureQueueStorageEnvelope));
+#endif
     }
 
     [SuppressMessage(

@@ -313,7 +313,7 @@ Configure batch size and polling interval based on your throughput requirements:
 
 ## Requirements
 
-- .NET 8.0, .NET 9.0, or .NET 10.0
+- .NET 10.0 or .NET 11.0
 - Dapr runtime 1.13+
 - `Dapr.AspNetCore` (or `Dapr.Client`) with a registered `DaprClient` in the DI container
 - `Microsoft.Extensions.DependencyInjection` for service registration

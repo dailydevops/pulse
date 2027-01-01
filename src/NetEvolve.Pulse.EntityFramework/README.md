@@ -211,6 +211,9 @@ services.AddDbContext<ApplicationDbContext>(options =>
 ```
 
 > [!NOTE]
+> On .NET 11, `MySql.EntityFrameworkCore` 10.x is not compatible with EF Core 11. Use version `11.0.0-preview`, the only 11.x release of the Oracle provider so far.
+
+> [!NOTE]
 > MySQL does not support filtered (partial) indexes. The pending and completed message
 > indexes are created as plain indexes without a `WHERE` clause. The factory handles this
 > automatically — no configuration changes are required.
@@ -335,7 +338,7 @@ Choose a value well above the longest expected dispatch. A dispatch that runs lo
 
 ## Requirements
 
-- .NET 8.0, .NET 9.0, or .NET 10.0
+- .NET 10.0 or .NET 11.0
 - Entity Framework Core 8.0+ with your chosen database provider
 - `Microsoft.Extensions.DependencyInjection` for service registration
 - `Microsoft.Extensions.Hosting` for the background processor

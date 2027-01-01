@@ -29,7 +29,11 @@ internal static class PulseInspectorJsonOptions
     /// <param name="jsonOptions">The application's HTTP JSON options.</param>
     /// <returns>The contract for <typeparamref name="T"/>.</returns>
     public static JsonTypeInfo<T> GetTypeInfo<T>(IOptions<HttpJsonOptions> jsonOptions) =>
+#if NET11_0_OR_GREATER
+        DerivedOptions.GetValue(jsonOptions.Value.SerializerOptions, Create).GetTypeInfo<T>();
+#else
         (JsonTypeInfo<T>)DerivedOptions.GetValue(jsonOptions.Value.SerializerOptions, Create).GetTypeInfo(typeof(T));
+#endif
 
     private static JsonSerializerOptions Create(JsonSerializerOptions configured)
     {
