@@ -57,7 +57,7 @@ The options are taken from the first of:
 2. The `IOptions<JsonSerializerOptions>` configured in the application, for example with `services.Configure<JsonSerializerOptions>(...)`.
 3. The defaults of `System.Text.Json`.
 
-The repository works on a copy and does not modify your instance.
+The repository works on a copy and does not modify your instance. The copy always writes default and `null` values, whatever `DefaultIgnoreCondition` says, because an omitted value would reload as the initializer of the state property.
 
 > **Warning:** Changing application-wide JSON settings, such as the naming policy or converters, can make stored sagas unreadable or load them with missing values. Pass dedicated options to decouple saga storage from the application settings.
 

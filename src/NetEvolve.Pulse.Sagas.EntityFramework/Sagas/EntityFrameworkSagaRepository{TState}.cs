@@ -2,6 +2,7 @@ namespace NetEvolve.Pulse.Sagas;
 
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -44,7 +45,9 @@ public sealed class EntityFrameworkSagaRepository<TState> : ISagaRepository<TSta
     /// repository disposes it.
     /// </param>
     /// <param name="timeProvider">Provides the timestamps of the records.</param>
-    /// <param name="serializerOptions">The options used to serialize the state. The instance is not modified.</param>
+    /// <param name="serializerOptions">The options used to serialize the state. The repository works on a copy, which
+    /// ignores <see cref="JsonSerializerOptions.DefaultIgnoreCondition"/> and writes default and <see langword="null"/> values, too.
+    /// </param>
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2026:RequiresUnreferencedCode",
@@ -68,7 +71,11 @@ public sealed class EntityFrameworkSagaRepository<TState> : ISagaRepository<TSta
         _createContext = createContext;
         _timeProvider = timeProvider;
         // A copy, so that making it read-only never affects the instance of the application.
-        _serializerOptions = new JsonSerializerOptions(serializerOptions ?? new JsonSerializerOptions());
+        // Every value is written, otherwise an omitted one reloads as the initializer of the state property.
+        _serializerOptions = new JsonSerializerOptions(serializerOptions ?? new JsonSerializerOptions())
+        {
+            DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+        };
 
         // Adds the reflection resolver to options without one, unless reflection is disabled.
         _serializerOptions.MakeReadOnly(populateMissingResolver: true);
@@ -138,7 +145,20 @@ public sealed class EntityFrameworkSagaRepository<TState> : ISagaRepository<TSta
             if (entity is not null)
             {
                 _ = context.Set<SagaStateEntity>().Remove(entity);
-                _ = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    _ = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    // Removing a missing saga is not an error, so only a record that still exists is a failure.
+                    context.ChangeTracker.Clear();
+
+                    if (await FindAsync(context, correlationId, cancellationToken).ConfigureAwait(false) is not null)
+                    {
+                        throw;
+                    }
+                }
             }
         }
     }

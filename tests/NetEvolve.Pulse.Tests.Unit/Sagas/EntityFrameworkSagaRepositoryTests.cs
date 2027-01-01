@@ -457,6 +457,59 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
         return (entity.StateJson, provider.GetRequiredService<IOptions<JsonSerializerOptions>>().Value);
     }
 
+    [Test]
+    [Arguments(JsonIgnoreCondition.WhenWritingDefault)]
+    [Arguments(JsonIgnoreCondition.WhenWritingNull)]
+    public async Task SaveAsync_OptionsIgnoringValues_RoundTripsDefaultAndNull(
+        JsonIgnoreCondition condition,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var serializerOptions = new JsonSerializerOptions { DefaultIgnoreCondition = condition };
+        var repository = Repository<CountdownState>(serializerOptions);
+
+        await repository.SaveAsync(SagaId, new CountdownState { Remaining = 0, Reason = null }, cancellationToken);
+        var state = await repository.LoadAsync(SagaId, cancellationToken);
+
+        _ = await Assert.That(state!.Remaining).IsEqualTo(0);
+        _ = await Assert.That(state.Reason).IsNull();
+        _ = await Assert.That(serializerOptions.DefaultIgnoreCondition).IsEqualTo(condition);
+    }
+
+    [Test]
+    public async Task DeleteAsync_DeletedConcurrently_Succeeds(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var interceptor = new BeforeSaveChanges();
+        var options = new DbContextOptionsBuilder<SagaDbContext>(_options).AddInterceptors(interceptor).Options;
+        var repository = new EntityFrameworkSagaRepository<FirstState>(Contexts(options), _time);
+        await repository.SaveAsync(SagaId, new FirstState { Count = 1 }, cancellationToken);
+        interceptor.Action = token => Repository<FirstState>().DeleteAsync(SagaId, token);
+
+        await repository.DeleteAsync(SagaId, cancellationToken);
+
+        _ = await Assert.That(await repository.LoadAsync(SagaId, cancellationToken)).IsNull();
+    }
+
+    [Test]
+    public async Task DeleteAsync_ConcurrencyFailureWhileRecordExists_Throws(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var interceptor = new BeforeSaveChanges();
+        var options = new DbContextOptionsBuilder<SagaDbContext>(_options).AddInterceptors(interceptor).Options;
+        var repository = new EntityFrameworkSagaRepository<FirstState>(Contexts(options), _time);
+        await repository.SaveAsync(SagaId, new FirstState { Count = 1 }, cancellationToken);
+        interceptor.Action = _ => throw new DbUpdateConcurrencyException("synthetic conflict");
+
+        _ = await Assert
+            .That(() => repository.DeleteAsync(SagaId, cancellationToken))
+            .Throws<DbUpdateConcurrencyException>();
+    }
+
     private sealed class Step : ISagaEvent
     {
         public Guid SagaId { get; init; }
@@ -503,6 +556,27 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
         }
     }
 
+    private sealed class BeforeSaveChanges : SaveChangesInterceptor
+    {
+        public Func<CancellationToken, Task>? Action { get; set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (Action is not null)
+            {
+                await Action(cancellationToken).ConfigureAwait(false);
+            }
+
+            return result;
+        }
+    }
+
     internal sealed class SagaDbContext(DbContextOptions<SagaDbContext> options) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -515,6 +589,13 @@ public sealed partial class EntityFrameworkSagaRepositoryTests
     internal sealed class Note
     {
         public int Id { get; set; }
+    }
+
+    internal sealed class CountdownState : ISagaState
+    {
+        public int Remaining { get; set; } = 3;
+
+        public string? Reason { get; set; } = "pending";
     }
 
     internal sealed class FirstState : ISagaState
