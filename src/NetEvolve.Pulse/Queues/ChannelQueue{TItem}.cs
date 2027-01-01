@@ -53,6 +53,16 @@ internal sealed class ChannelQueue<TItem> : InMemoryQueue<TItem>
 
     protected override int PendingCount => _pending;
 
+    protected override bool HasEligible
+    {
+        get
+        {
+            _ = SkipWakeUps();
+
+            return base.HasEligible || _channel.Reader.TryPeek(out _);
+        }
+    }
+
     protected override void Add(TItem item, DateTimeOffset due, DateTimeOffset now, string? key)
     {
         var sequence = Interlocked.Increment(ref _sequence);

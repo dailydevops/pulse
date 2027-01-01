@@ -44,6 +44,9 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
     private bool _disposed;
     private Task? _worker;
 
+    // The start of the last new item, only used by the worker.
+    private long? _lastStart;
+
     public InMemoryQueue(
         IServiceProvider services,
         QueueOptions<TItem> options,
@@ -224,7 +227,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            DateTimeOffset? wake;
+            TimeSpan delay;
             TaskCompletionSource changed;
 
             lock (_lock)
@@ -251,24 +254,54 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
                     return (false, default!);
                 }
 
-                wake = _delayed.Count > 0 ? _delayed.Min!.DueAt : null;
+                // The time may already have passed; the timer then completes right away.
+                delay =
+                    _delayed.Count > 0
+                        ? Cap(_delayed.Min!.DueAt - _timeProvider.GetUtcNow())
+                        : Timeout.InfiniteTimeSpan;
                 changed = _changed;
             }
 
-            await WaitAsync(changed, wake, cancellationToken).ConfigureAwait(false);
+            await WaitAsync(changed, delay, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private async Task WaitAsync(
-        TaskCompletionSource changed,
-        DateTimeOffset? wake,
-        CancellationToken cancellationToken
-    )
+    // Waits until the rate limit permits the next new item. Returns early if the queue stops with nothing left.
+    internal async ValueTask WaitForSlotAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        // The time may already have passed; the timer then completes right away.
-        var delay = wake is { } until ? Cap(until - _timeProvider.GetUtcNow()) : Timeout.InfiniteTimeSpan;
+        if (_options.RateLimitInterval is not { } interval || _lastStart is not { } lastStart)
+        {
+            return;
+        }
+
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var remaining = interval - _timeProvider.GetElapsedTime(lastStart);
+            TaskCompletionSource changed;
+
+            lock (_lock)
+            {
+                if (remaining <= TimeSpan.Zero || (_stopping && !HasEligible))
+                {
+                    return;
+                }
+
+                changed = _changed;
+            }
+
+            // Timers only know whole milliseconds; rounding down would wake too early.
+            var rounded = TimeSpan.FromMilliseconds(Math.Ceiling(Cap(remaining).TotalMilliseconds));
+            await WaitAsync(changed, rounded, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task WaitAsync(TaskCompletionSource changed, TimeSpan delay, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
 
         var signaled = changed.Task;
         using var timerCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -281,6 +314,9 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
     internal async Task ProcessAsync(TItem item, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+
+        // Stamped here and not per attempt, so that retries do not count against the rate limit.
+        _lastStart = _timeProvider.GetTimestamp();
 
         _ = await _executor.ExecuteAsync(item, cancellationToken).ConfigureAwait(false);
 
@@ -304,6 +340,9 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
 
     // The number of pending items, including delayed ones. Called while the queue is locked.
     protected virtual int PendingCount => _ready.Count + _delayed.Count;
+
+    // Whether an item can be taken right away. Called while the queue is locked.
+    protected virtual bool HasEligible => _ready.Count > 0;
 
     // Called while the queue is locked.
     protected virtual void Add(TItem item, DateTimeOffset due, DateTimeOffset now, string? key)

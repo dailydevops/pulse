@@ -373,7 +373,16 @@ await queue.EnqueueAsync(mail, new QueueEnqueueOptions { DueAt = tomorrow }, can
 config.AddQueue<Mail, MailConsumer>(o => o.DeduplicationKey = mail => mail.Recipient);
 ```
 
-The options can be combined. Rate limiting is not supported yet.
+**Rate limit**: `UseRateLimit(permits, period)` starts new items evenly spaced, one every `period / permits`, without bursts. There is no limit by default.
+
+```csharp
+// At most one mail every 100 milliseconds.
+config.AddQueue<Mail, MailConsumer>(o => o.UseRateLimit(10, TimeSpan.FromSeconds(1)));
+```
+
+Retries of an item do not count. Waiting items stay pending, so they count towards `Capacity` and keep their deduplication key. The limit stays in effect while draining on shutdown; items that are left after `ShutdownDrainTimeout` are discarded and logged. The resolution of the system timers limits high rates. Rate limits work in process only.
+
+The options can be combined.
 
 #### Capacity, Failures and Shutdown
 
@@ -427,6 +436,7 @@ The queue name defaults to the full type name of the item; set `QueueName` to ov
 | LIFO and custom processors | yes | no | no | no |
 | Deduplication | yes | no | no | no |
 | Capacity | yes | no | no | no |
+| Rate limit | opt-in with `UseRateLimit` | no | no | no |
 
 An unsupported option fails when the queue is registered; a RabbitMQ version that is too old for `UseDelay` fails at startup. A delayed item without `UseDelay` throws `NotSupportedException`.
 

@@ -91,6 +91,28 @@ public sealed class QueueOptions<TItem>
         return this;
     }
 
+    // The minimum time between the starts of two new items; null without a rate limit.
+    internal TimeSpan? RateLimitInterval { get; private set; }
+
+    /// <summary>
+    /// Limits how many new items are started per period. The starts are spaced evenly, one every
+    /// <paramref name="period"/> / <paramref name="permits"/>, without bursts; retries do not count. The limit also
+    /// applies while draining on shutdown. The resolution of the system timers limits high rates. Only for
+    /// in-process queues. Default: no limit.
+    /// </summary>
+    /// <param name="permits">The number of items per period, at least one.</param>
+    /// <param name="period">The period, greater than zero.</param>
+    /// <returns>These options for chaining.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">An argument is out of range.</exception>
+    public QueueOptions<TItem> UseRateLimit(int permits, TimeSpan period)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(permits, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(period, TimeSpan.Zero);
+
+        RateLimitInterval = period / permits;
+        return this;
+    }
+
     internal QueueBrokerOptions? Broker { get; private set; }
 
     /// <summary>
@@ -131,6 +153,7 @@ public sealed class QueueOptions<TItem>
             !IsFifo ? "LIFO and custom processors"
             : Capacity is not null ? nameof(Capacity)
             : DeduplicationKey is not null ? nameof(DeduplicationKey)
+            : RateLimitInterval is not null ? nameof(UseRateLimit)
             : broker.StrictOrder && !broker.SupportsStrictOrder ? nameof(broker.StrictOrder)
             : broker.UseDelay && !broker.SupportsDelay ? nameof(broker.UseDelay)
             : null;
