@@ -14,6 +14,12 @@ internal sealed partial class AzureQueueStorageQueueReceiver : IQueueReceiver
     // How long a message stays invisible after the last renewal, for example after a crash.
     private static readonly TimeSpan VisibilityTimeout = TimeSpan.FromSeconds(30);
 
+    // Leaves room for further attempts before the message gets visible.
+    private static readonly TimeSpan RenewalRetryDelay = TimeSpan.FromSeconds(1);
+
+    // A settlement waits for the renewal in flight, so a hung request must not block the shutdown for long.
+    private static readonly TimeSpan RenewalTimeout = TimeSpan.FromSeconds(10);
+
     // The service has no long polling, so an empty queue is polled with a growing pause.
     private static readonly TimeSpan MinimumPollDelay = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan MaximumPollDelay = TimeSpan.FromSeconds(1);
@@ -174,21 +180,24 @@ internal sealed partial class AzureQueueStorageQueueReceiver : IQueueReceiver
         _ = await _queue.DeleteMessageAsync(message.MessageId, popReceipt, cancellationToken).ConfigureAwait(false);
     }
 
-    // Renews at half of the visibility timeout until the message is settled. Never throws: once a message is lost,
-    // its settlement reports it. Only the pause is canceled, so that no new pop receipt gets lost.
+    // Renews at half of the visibility timeout until the message is settled, and shortly after a failed attempt.
+    // Never throws: once a message is lost, its settlement reports it. Settling cancels only the pause, so that no new
+    // pop receipt gets lost; the request itself is canceled by its own timeout alone.
     private async Task KeepInvisibleAsync(Delivery delivery, CancellationToken settled)
     {
         settled.ThrowIfCancellationRequested();
 
+        var pause = VisibilityTimeout / 2;
         while (true)
         {
             // Never throws, also not when canceled.
-            _ = await Task.WhenAny(Task.Delay(VisibilityTimeout / 2, _timeProvider, settled)).ConfigureAwait(false);
+            _ = await Task.WhenAny(Task.Delay(pause, _timeProvider, settled)).ConfigureAwait(false);
             if (settled.IsCancellationRequested)
             {
                 return;
             }
 
+            using var timeout = new CancellationTokenSource(RenewalTimeout, _timeProvider);
             try
             {
                 var receipt = await _queue
@@ -197,12 +206,13 @@ internal sealed partial class AzureQueueStorageQueueReceiver : IQueueReceiver
                         delivery.PopReceipt,
                         (string?)null,
                         VisibilityTimeout,
-                        CancellationToken.None
+                        timeout.Token
                     )
                     .ConfigureAwait(false);
                 delivery.PopReceipt = receipt.Value.PopReceipt;
+                pause = VisibilityTimeout / 2;
             }
-#pragma warning disable CA1031 // Anything else may pass, the next attempt is before the message gets visible.
+#pragma warning disable CA1031 // Anything else, also the timeout, may pass; the next attempt follows shortly.
             catch (Exception ex)
 #pragma warning restore CA1031
             {
@@ -210,6 +220,8 @@ internal sealed partial class AzureQueueStorageQueueReceiver : IQueueReceiver
                 {
                     return;
                 }
+
+                pause = RenewalRetryDelay;
             }
         }
     }

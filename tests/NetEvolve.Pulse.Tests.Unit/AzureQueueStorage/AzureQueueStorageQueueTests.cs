@@ -518,6 +518,50 @@ public sealed class AzureQueueStorageQueueTests
     }
 
     [Test]
+    public async Task Receiver_retries_a_failed_renewal_before_the_message_gets_visible(
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var broker = Create();
+        await using var receiver = await broker.CreateReceiverAsync(cancellationToken);
+        Queue.UpdateFailures.Enqueue(new RequestFailedException(503, "busy"));
+        Queue.Deliver("1");
+        _ = await receiver.ReceiveAsync(cancellationToken);
+
+        await ElapseAsync(15, cancellationToken);
+        _ = await Assert.That(Queue.Updates).IsEqualTo(1);
+        await ElapseAsync(2, cancellationToken);
+        _ = await Assert.That(Queue.Updates).IsEqualTo(2);
+
+        // After a success the next renewal is due in fifteen seconds again.
+        await ElapseAsync(2, cancellationToken);
+        _ = await Assert.That(Queue.Updates).IsEqualTo(2);
+        await ElapseAsync(13, cancellationToken);
+        _ = await Assert.That(Queue.Updates).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task DisposeAsync_Does_not_wait_for_a_hung_renewal(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var broker = Create();
+        var receiver = await broker.CreateReceiverAsync(cancellationToken);
+        Queue.Deliver("1");
+        _ = await receiver.ReceiveAsync(cancellationToken);
+        Queue.HangNextUpdate = true;
+        await ElapseAsync(15, cancellationToken);
+
+        var disposed = receiver.DisposeAsync().AsTask();
+        await ElapseAsync(10, cancellationToken);
+        await disposed.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+
+        _ = await Assert.That(Queue.Entries).IsEqualTo("update:1:pop0:0");
+    }
+
+    [Test]
     public async Task Receiver_stops_renewing_a_lost_message(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -578,6 +622,15 @@ public sealed class AzureQueueStorageQueueTests
     private AzureQueueStorageQueueBroker Create(int maxDeliveryCount = 10) =>
         new(_service, "jobs", maxDeliveryCount, NullLogger<AzureQueueStorageQueueBroker>.Instance, _time);
 
+    // Advances in one step and gives the continuations of the fired timers the time to run.
+    private async Task ElapseAsync(int seconds, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        _time.Advance(TimeSpan.FromSeconds(seconds));
+        await Task.Delay(200, cancellationToken);
+    }
+
     private static string Decode(string text) => Encoding.UTF8.GetString(Convert.FromBase64String(text));
 
     private async Task AdvanceUntilAsync(Func<bool> condition, CancellationToken cancellationToken)
@@ -623,6 +676,8 @@ public sealed class AzureQueueStorageQueueTests
         public Exception? ReceiveFailure { get; set; }
 
         public Exception? SendFailure { get; set; }
+
+        public bool HangNextUpdate { get; set; }
 
         public int Peeks { get; private set; }
 
@@ -703,6 +758,12 @@ public sealed class AzureQueueStorageQueueTests
             cancellationToken.ThrowIfCancellationRequested();
 
             Updates++;
+            if (HangNextUpdate)
+            {
+                HangNextUpdate = false;
+                return HangAsync<Response<UpdateReceipt>>(cancellationToken);
+            }
+
             if (UpdateFailures.TryDequeue(out var failure))
             {
                 return Task.FromException<Response<UpdateReceipt>>(failure);
@@ -724,6 +785,14 @@ public sealed class AzureQueueStorageQueueTests
             _entries.Enqueue($"delete:{messageId}:{popReceipt}");
 
             return Task.FromResult<Response>(null!);
+        }
+
+        private static async Task<T> HangAsync<T>(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return default!;
         }
 
         private static Task<Response<T>> Respond<T>(T value) => Task.FromResult(Response.FromValue(value, null!));
