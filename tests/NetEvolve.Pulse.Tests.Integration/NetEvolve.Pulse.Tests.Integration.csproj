@@ -78,6 +78,7 @@
     <ProjectReference Include="..\..\src\NetEvolve.Pulse.SqlServer\NetEvolve.Pulse.SqlServer.csproj" />
     <ProjectReference Include="..\..\src\NetEvolve.Pulse.Redis\NetEvolve.Pulse.Redis.csproj" />
     <ProjectReference Include="..\..\src\NetEvolve.Pulse.Sagas\NetEvolve.Pulse.Sagas.csproj" />
+    <ProjectReference Include="..\..\src\NetEvolve.Pulse.Sagas.EntityFramework\NetEvolve.Pulse.Sagas.EntityFramework.csproj" />
   </ItemGroup>
 
   <ItemGroup>
