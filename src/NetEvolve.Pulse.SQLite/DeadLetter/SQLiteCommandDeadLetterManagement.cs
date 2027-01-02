@@ -486,7 +486,7 @@ internal sealed class SQLiteCommandDeadLetterManagement : ICommandDeadLetterMana
     /// Returns the assembly-qualified name of <paramref name="exception"/>, truncated to the length of the
     /// exception type column so that recording a failed replay cannot fail on long generic type names.
     /// </summary>
-    private static string? GetExceptionTypeName(Exception exception)
+    internal static string? GetExceptionTypeName(Exception exception)
     {
         var name = exception.GetType().AssemblyQualifiedName;
         return name is { Length: > CommandDeadLetterSchema.MaxLengths.ExceptionType }

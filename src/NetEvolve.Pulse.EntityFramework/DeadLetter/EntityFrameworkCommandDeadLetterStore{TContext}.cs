@@ -59,7 +59,7 @@ internal sealed class EntityFrameworkCommandDeadLetterStore<TContext> : ICommand
             Id = Guid.NewGuid(),
             CommandType = commandType,
             Payload = payload,
-            ExceptionType = exception.GetType().AssemblyQualifiedName,
+            ExceptionType = EntityFrameworkCommandDeadLetterManagement<TContext>.GetExceptionTypeName(exception),
             ExceptionMessage = exception.Message,
             OccurredAt = _timeProvider.GetUtcNow(),
             AttemptCount = 1,

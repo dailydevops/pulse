@@ -101,7 +101,7 @@ internal sealed class PostgreSqlCommandDeadLetterStore : ICommandDeadLetterStore
                 _ = command.Parameters.AddWithValue("payload", payload);
                 _ = command.Parameters.AddWithValue(
                     "exception_type",
-                    (object?)exception.GetType().AssemblyQualifiedName ?? DBNull.Value
+                    (object?)PostgreSqlCommandDeadLetterManagement.GetExceptionTypeName(exception) ?? DBNull.Value
                 );
                 _ = command.Parameters.AddWithValue("exception_message", (object?)exception.Message ?? DBNull.Value);
                 _ = command.Parameters.AddWithValue("occurred_at", _timeProvider.GetUtcNow().ToUniversalTime());
