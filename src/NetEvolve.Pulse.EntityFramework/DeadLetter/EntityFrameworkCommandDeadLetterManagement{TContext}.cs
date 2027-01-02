@@ -66,7 +66,8 @@ internal sealed class EntityFrameworkCommandDeadLetterManagement<TContext> : ICo
         ArgumentOutOfRangeException.ThrowIfNegative(skip);
 
         return await _context
-            .CommandDeadLetterEntries.Where(e => e.Status == CommandDeadLetterStatus.New)
+            .CommandDeadLetterEntries.AsNoTracking()
+            .Where(e => e.Status == CommandDeadLetterStatus.New)
             .OrderBy(e => e.OccurredAt)
             .ThenBy(e => e.Id)
             .Skip(skip)
