@@ -69,7 +69,7 @@ internal sealed class ChannelQueue<TItem> : InMemoryQueue<TItem>
 
         if (due > now)
         {
-            _ = _delayed.Add(new QueuedItem<TItem>(item, due, sequence, key));
+            AddDelayed(new QueuedItem<TItem>(item, due, sequence, key));
             // Lets the sleeping worker rearm its timer.
             _ = _channel.Writer.TryWrite(Envelope.WakeUp);
         }

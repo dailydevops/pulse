@@ -22,5 +22,8 @@ public interface IQueueHandler<in TItem>
     /// <exception cref="ArgumentOutOfRangeException">The delay is negative.</exception>
     /// <exception cref="QueueFullException">The queue is full and configured with <see cref="QueueFullMode.Reject"/>.</exception>
     /// <exception cref="InvalidOperationException">The queue is shutting down.</exception>
+    /// <exception cref="NotSupportedException">
+    /// The item is delayed, and the queue keeps its items on a message broker without <c>UseDelay</c>.
+    /// </exception>
     Task EnqueueAsync(TItem item, QueueEnqueueOptions? options = null, CancellationToken cancellationToken = default);
 }

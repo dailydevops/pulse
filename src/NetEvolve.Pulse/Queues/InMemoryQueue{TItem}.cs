@@ -30,10 +30,14 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
             static (x, y) => x.DueAt == y.DueAt ? x.Sequence.CompareTo(y.Sequence) : x.DueAt.CompareTo(y.DueAt)
         )
     );
+
+    // The delayed items once more in the order of enqueuing. Only a queue that drops the oldest item needs it.
+    private readonly SortedSet<QueuedItem<TItem>>? _delayedBySequence;
     private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _abort = new();
 
-    private TaskCompletionSource _changed = NewSignal();
+    // Created by the first waiter, so that a change nobody waits for costs nothing.
+    private TaskCompletionSource? _changed;
     protected long _sequence;
     protected int _inFlight;
     protected bool _stopping;
@@ -52,6 +56,11 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
         _services = services;
         _options = options;
         _executor = new QueueExecutor<TItem>(services, options, consume);
+        if (options is { Capacity: not null, FullMode: QueueFullMode.DropOldest })
+        {
+            _delayedBySequence = new SortedSet<QueuedItem<TItem>>(_ready.Comparer);
+        }
+
         _timeProvider = services.GetRequiredService<TimeProvider>();
         _logger = services.GetRequiredService<ILogger<QueueProcessor<TItem>>>();
     }
@@ -105,7 +114,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
                     return;
                 }
 
-                changed = _changed.Task;
+                changed = NextChange().Task;
             }
 
             // ponytail: every change wakes all waiting producers; use a semaphore if many producers block.
@@ -172,6 +181,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
             Promote(_timeProvider.GetUtcNow());
             var notYetDue = _delayed.Count;
             _delayed.Clear();
+            _delayedBySequence?.Clear();
             Signal();
 
             return notYetDue;
@@ -255,7 +265,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
                     _delayed.Count > 0
                         ? Cap(_delayed.Min!.DueAt - _timeProvider.GetUtcNow())
                         : Timeout.InfiniteTimeSpan;
-                changed = _changed;
+                changed = NextChange();
             }
 
             await WaitAsync(changed, delay, cancellationToken).ConfigureAwait(false);
@@ -286,7 +296,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
                     return;
                 }
 
-                changed = _changed;
+                changed = NextChange();
             }
 
             await WaitAsync(changed, Cap(remaining), cancellationToken).ConfigureAwait(false);
@@ -339,11 +349,32 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
     protected virtual bool HasEligible => _ready.Count > 0;
 
     // Called while the queue is locked.
+    protected void AddDelayed(QueuedItem<TItem> entry)
+    {
+        _ = _delayed.Add(entry);
+        _ = _delayedBySequence?.Add(entry);
+    }
+
+    private void RemoveDelayed(QueuedItem<TItem> entry)
+    {
+        _ = _delayed.Remove(entry);
+        _ = _delayedBySequence?.Remove(entry);
+    }
+
+    // Called while the queue is locked.
     protected virtual void Add(TItem item, DateTimeOffset due, DateTimeOffset now, string? key)
     {
         var entry = new QueuedItem<TItem>(item, due > now ? due : now, _sequence++, key);
 
-        _ = (due > now ? _delayed : _ready).Add(entry);
+        if (due > now)
+        {
+            AddDelayed(entry);
+        }
+        else
+        {
+            _ = _ready.Add(entry);
+        }
+
         Reserve(key);
         Signal();
     }
@@ -351,11 +382,11 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
     // Discards the pending item that was enqueued first. Called while the queue is locked.
     protected virtual void DropOldest() => Drop(Oldest()!);
 
-    // ponytail: linear scan of the delayed items; keep a third set by sequence if that shows up in profiles.
+    // Only for a queue that drops the oldest item.
     protected QueuedItem<TItem>? Oldest()
     {
         var oldest = _ready.Min;
-        var oldestDelayed = _delayed.MinBy(x => x.Sequence);
+        var oldestDelayed = _delayedBySequence!.Min;
 
         return oldest is null || (oldestDelayed is not null && oldestDelayed.Sequence < oldest.Sequence)
             ? oldestDelayed
@@ -364,7 +395,11 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
 
     protected void Drop(QueuedItem<TItem> victim)
     {
-        _ = _ready.Remove(victim) || _delayed.Remove(victim);
+        if (!_ready.Remove(victim))
+        {
+            RemoveDelayed(victim);
+        }
+
         Dropped(victim.Key);
     }
 
@@ -395,7 +430,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
         while (_delayed.Count > 0 && _delayed.Min!.DueAt <= now)
         {
             var entry = _delayed.Min;
-            _ = _delayed.Remove(entry);
+            RemoveDelayed(entry);
             _ = _ready.Add(entry);
         }
     }
@@ -403,9 +438,13 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
     protected void Signal()
     {
         var changed = _changed;
-        _changed = NewSignal();
-        changed.SetResult();
+        _changed = null;
+        changed?.SetResult();
     }
+
+    // The signal of the next change. Called while the queue is locked, so that no change gets lost.
+    private TaskCompletionSource NextChange() =>
+        _changed ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
     protected internal static void Validate(QueueEnqueueOptions? options)
     {
@@ -436,8 +475,6 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
         TimeSpan.FromMilliseconds(
             Math.Ceiling(TimeSpan.FromTicks(Math.Clamp(duration.Ticks, 0, MaxTimer.Ticks)).TotalMilliseconds)
         );
-
-    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The processor of the queue of {ItemType} failed.")]
     private static partial void LogWorkerFailed(ILogger logger, Exception exception, Type itemType);

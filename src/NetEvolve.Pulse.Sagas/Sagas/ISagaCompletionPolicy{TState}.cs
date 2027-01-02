@@ -6,8 +6,8 @@
 /// <typeparam name="TState">The type of the saga state.</typeparam>
 /// <remarks>
 /// Register an implementation in the service collection. Without a registration, sagas of this state type never
-/// complete. Completion is recorded by removing the state, so a later event with the same correlation identifier
-/// starts a new saga.
+/// complete. Completion is recorded by removing the state. A later event with the same saga identifier therefore starts
+/// a new saga if the saga declares <see cref="ISagaStartedBy{TEvent}"/> for that event type, and is ignored otherwise.
 /// </remarks>
 public interface ISagaCompletionPolicy<in TState>
     where TState : class, ISagaState

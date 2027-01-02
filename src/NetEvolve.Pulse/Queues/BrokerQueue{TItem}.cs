@@ -1,5 +1,6 @@
 namespace NetEvolve.Pulse.Queues;
 
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -254,7 +255,7 @@ internal sealed partial class BrokerQueue<TItem> : IQueueHandler<TItem>, IHosted
     {
         try
         {
-            item = _serializer.Deserialize<TItem>(message.Body.ToArray())!;
+            item = _serializer.Deserialize<TItem>(AsArray(message.Body))!;
             if (item is not null)
             {
                 return true;
@@ -272,6 +273,14 @@ internal sealed partial class BrokerQueue<TItem> : IQueueHandler<TItem>, IHosted
 
         return false;
     }
+
+    // Hands over the array of the receiver if the body covers it completely, otherwise a copy.
+    private static byte[] AsArray(ReadOnlyMemory<byte> body) =>
+        MemoryMarshal.TryGetArray(body, out var segment)
+        && segment.Offset == 0
+        && segment.Count == segment.Array!.Length
+            ? segment.Array
+            : body.ToArray();
 
     private async ValueTask CloseReceiverAsync()
     {

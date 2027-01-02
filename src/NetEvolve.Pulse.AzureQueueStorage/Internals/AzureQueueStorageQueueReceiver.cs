@@ -243,8 +243,11 @@ internal sealed partial class AzureQueueStorageQueueReceiver : IQueueReceiver
     // A text that is not Base64 gets no body, so that the queue dead-letters it as unreadable.
     private static byte[] Decode(string text)
     {
-        var bytes = new byte[text.Length];
-        return Convert.TryFromBase64String(text, bytes, out var written) ? bytes[..written] : [];
+        // The exact decoded length: four characters are three bytes, minus the padding. Whitespace does not count.
+        var span = text.AsSpan();
+        var significant = span.Length - span.Count(' ') - span.Count('\t') - span.Count('\r') - span.Count('\n');
+        var bytes = new byte[Math.Max(0, (significant / 4 * 3) - span.Count('='))];
+        return Convert.TryFromBase64String(text, bytes, out _) ? bytes : [];
     }
 
     [LoggerMessage(
