@@ -45,7 +45,8 @@ public sealed class QueueOptions<TItem>
 
     /// <summary>
     /// Gets or sets the callback for items that still fail after all retries. It receives a scoped service provider,
-    /// the item and the last exception. Without a callback the item is logged and discarded.
+    /// the item and the last exception. The failure is logged in any case. Afterwards an in-process queue discards the
+    /// item, and a broker queue moves it to the dead-letter queue of the broker.
     /// </summary>
     public Func<IServiceProvider, TItem, Exception, CancellationToken, Task>? OnFailed { get; set; }
 
