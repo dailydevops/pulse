@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NetEvolve.Pulse.Extensibility;
 using NetEvolve.Pulse.Extensibility.DeadLetter;
+using NetEvolve.Pulse.Internals;
 
 /// <summary>
 /// Request interceptor that records commands whose handler execution failed to an
@@ -62,20 +63,36 @@ internal sealed partial class CommandDeadLetterInterceptor<TRequest, TResponse>
     }
 
     /// <inheritdoc />
-    public async Task<TResponse> HandleAsync(
+    public Task<TResponse> HandleAsync(
         TRequest request,
         Func<TRequest, CancellationToken, Task<TResponse>> handler,
         CancellationToken cancellationToken = default
     )
     {
+        // Cancellation takes the async path, which reports it through the returned task.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return HandleCoreAsync(request, handler!, cancellationToken);
+        }
+
+        // Requests this interceptor does not act on skip the async state machine.
+        if (handler is not null && request is not ICommand<TResponse>)
+        {
+            return PassThrough.InvokeAsync(handler, request, cancellationToken);
+        }
+
+        return HandleCoreAsync(request, handler!, cancellationToken);
+    }
+
+    private async Task<TResponse> HandleCoreAsync(
+        TRequest request,
+        Func<TRequest, CancellationToken, Task<TResponse>> handler,
+        CancellationToken cancellationToken
+    )
+    {
         cancellationToken.ThrowIfCancellationRequested();
 
         ArgumentNullException.ThrowIfNull(handler);
-
-        if (request is not ICommand<TResponse>)
-        {
-            return await handler(request, cancellationToken).ConfigureAwait(false);
-        }
 
         try
         {

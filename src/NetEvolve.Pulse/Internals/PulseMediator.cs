@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using NetEvolve.Pulse.Dispatchers;
 using NetEvolve.Pulse.Extensibility;
 using NetEvolve.Pulse.Outbox;
@@ -67,6 +68,22 @@ internal sealed partial class PulseMediator : IMediator
         _eventDispatcher = eventDispatcher ?? new ParallelEventDispatcher();
     }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="PulseMediator"/> class for containers without logging.
+    /// </summary>
+    /// <param name="serviceProvider">The service provider for dependency resolution.</param>
+    /// <param name="timeProvider">The time provider for timestamp generation.</param>
+    /// <param name="eventDispatcher">
+    /// Optional event dispatcher for custom dispatch strategies. If null, uses <see cref="ParallelEventDispatcher"/>.
+    /// </param>
+    /// <exception cref="ArgumentNullException">Thrown if required parameters are null.</exception>
+    public PulseMediator(
+        IServiceProvider serviceProvider,
+        TimeProvider timeProvider,
+        IEventDispatcher? eventDispatcher = null
+    )
+        : this(NullLogger<PulseMediator>.Instance, serviceProvider, timeProvider, eventDispatcher) { }
+
     /// <inheritdoc />
     /// <remarks>
     /// This method executes all registered event handlers using the configured <see cref="IEventDispatcher"/>.
@@ -95,10 +112,14 @@ internal sealed partial class PulseMediator : IMediator
 
         // Resolve handlers from the caller's provider so scoped services (e.g. DbContext)
         // are shared with the publishing code and ambient transactions remain effective.
+        // The copy keeps dispatchers and interceptors from mutating an array cached by the container.
         var handlers = _serviceProvider.GetServices<IEventHandler<TEvent>>().ToArray();
 
         // Post handlers without work for this event type count as not registered
-        handlers = Array.FindAll(handlers, static h => h is not IPostEventHandler<TEvent> { IsApplicable: false });
+        if (Array.Exists(handlers, static h => h is IPostEventHandler<TEvent> { IsApplicable: false }))
+        {
+            handlers = Array.FindAll(handlers, static h => h is not IPostEventHandler<TEvent> { IsApplicable: false });
+        }
 
         // If there are no handlers, simply return
         if (handlers.Length == 0)
@@ -106,8 +127,25 @@ internal sealed partial class PulseMediator : IMediator
             return Task.CompletedTask;
         }
 
+        // Resolve dispatcher: keyed by event type first, then global, then default
+        var dispatcher = _serviceProvider.GetKeyedService<IEventDispatcher>(typeof(TEvent)) ?? _eventDispatcher;
+
+        // Retrieve all registered event interceptors, keeping registration order
+        var interceptors = _serviceProvider.GetServices<IEventInterceptor<TEvent>>().ToArray();
+
+        // Fast path: without interceptors, outbox handler and post handlers there is no pipeline to build
+        if (
+            interceptors.Length == 0
+            && Array.TrueForAll(handlers, static h =>
+                h is not (IPostEventHandler<TEvent> or OutboxEventHandler<TEvent>)
+            )
+        )
+        {
+            return dispatcher.DispatchAsync(message, handlers, InvokeHandlerAsync, cancellationToken);
+        }
+
         // Execute handlers through the interceptor pipeline and dispatcher using the caller's services
-        return ExecuteAsync(message, handlers, _serviceProvider, cancellationToken);
+        return ExecutePipelineAsync(message, handlers, dispatcher, interceptors, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -127,9 +165,16 @@ internal sealed partial class PulseMediator : IMediator
         ArgumentNullException.ThrowIfNull(query);
 
         // Resolve the appropriate handler for the query
-        var handler = _serviceProvider.GetRequiredService<IQueryHandler<TQuery, TResponse>>();
+        var handler = GetSingleHandler<IQueryHandler<TQuery, TResponse>>();
 
-        return ExecuteAsync(query, handler.HandleAsync, cancellationToken);
+        var interceptors = GetInterceptors<IRequestInterceptor<TQuery, TResponse>>(
+            typeof(TQuery).IsValueType || typeof(TResponse).IsValueType
+        );
+
+        // Without interceptors the handler is called directly, which saves the delegate allocation
+        return interceptors.Length == 0
+            ? handler.HandleAsync(query, cancellationToken)
+            : ExecuteAsync(query, handler.HandleAsync, interceptors, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -150,9 +195,16 @@ internal sealed partial class PulseMediator : IMediator
         ArgumentNullException.ThrowIfNull(query);
 
         // Resolve the appropriate handler for the streaming query
-        var handler = _serviceProvider.GetRequiredService<IStreamQueryHandler<TQuery, TResponse>>();
+        var handler = GetSingleHandler<IStreamQueryHandler<TQuery, TResponse>>();
 
-        return ExecuteStreamAsync(query, handler.HandleAsync, cancellationToken);
+        var interceptors = GetInterceptors<IStreamQueryInterceptor<TQuery, TResponse>>(
+            typeof(TQuery).IsValueType || typeof(TResponse).IsValueType
+        );
+
+        // Without interceptors the handler is called directly, which saves the delegate allocation
+        return interceptors.Length == 0
+            ? handler.HandleAsync(query, cancellationToken)
+            : ExecuteStreamAsync(query, handler.HandleAsync, interceptors, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -172,9 +224,16 @@ internal sealed partial class PulseMediator : IMediator
         ArgumentNullException.ThrowIfNull(command);
 
         // Resolve the appropriate handler for the command
-        var handler = _serviceProvider.GetRequiredService<ICommandHandler<TCommand, TResponse>>();
+        var handler = GetSingleHandler<ICommandHandler<TCommand, TResponse>>();
 
-        return ExecuteAsync(command, handler.HandleAsync, cancellationToken);
+        var interceptors = GetInterceptors<IRequestInterceptor<TCommand, TResponse>>(
+            typeof(TCommand).IsValueType || typeof(TResponse).IsValueType
+        );
+
+        // Without interceptors the handler is called directly, which saves the delegate allocation
+        return interceptors.Length == 0
+            ? handler.HandleAsync(command, cancellationToken)
+            : ExecuteAsync(command, handler.HandleAsync, interceptors, cancellationToken);
     }
 
     /// <summary>
@@ -185,21 +244,20 @@ internal sealed partial class PulseMediator : IMediator
     /// <typeparam name="TEvent">The type of event being processed.</typeparam>
     /// <param name="msg">The event to process.</param>
     /// <param name="handlers">The collection of handlers to dispatch the event to.</param>
-    /// <param name="serviceProvider">The scoped service provider for resolving interceptors and dispatchers.</param>
+    /// <param name="dispatcher">The dispatcher resolved for this event type.</param>
+    /// <param name="interceptors">The event interceptors in registration order.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A task representing the asynchronous execution of the event through the interceptor pipeline.</returns>
-    private Task ExecuteAsync<TEvent>(
+    private Task ExecutePipelineAsync<TEvent>(
         TEvent msg,
         IEventHandler<TEvent>[] handlers,
-        IServiceProvider serviceProvider,
+        IEventDispatcher dispatcher,
+        IEventInterceptor<TEvent>[] interceptors,
         CancellationToken cancellationToken
     )
         where TEvent : IEvent
     {
         cancellationToken.ThrowIfCancellationRequested();
-
-        // Resolve dispatcher: keyed by event type first, then global, then default
-        var dispatcher = serviceProvider.GetKeyedService<IEventDispatcher>(typeof(TEvent)) ?? _eventDispatcher;
 
         // The outbox handler writes through the caller's scoped services (e.g. the same DbContext), so it
         // must never run concurrently with other handlers. It runs first and sequentially; only the
@@ -241,14 +299,6 @@ internal sealed partial class PulseMediator : IMediator
         Func<TEvent, CancellationToken, Task> next =
             postHandlers.Length == 0 ? DispatchRegularAsync : DispatchWithPostHandlersAsync;
 
-        // Retrieve all registered event interceptors, keeping registration order
-        var interceptors = serviceProvider.GetServices<IEventInterceptor<TEvent>>().ToArray();
-        if (interceptors.Length == 0)
-        {
-            // No interceptors registered, execute dispatcher directly
-            return next(msg, cancellationToken);
-        }
-
         // Walk the interceptors from last-registered to first-registered so the first-registered
         // interceptor ends up outermost, without allocating a separate reversed sequence.
         for (var i = interceptors.Length - 1; i >= 0; i--)
@@ -272,27 +322,18 @@ internal sealed partial class PulseMediator : IMediator
     /// <typeparam name="TResponse">The type of response produced.</typeparam>
     /// <param name="request">The request to process.</param>
     /// <param name="handler">The final handler to execute after all interceptors.</param>
+    /// <param name="interceptors">The interceptors in registration order; not empty.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A task representing the asynchronous execution of the request through the interceptor pipeline.</returns>
-    private Task<TResponse> ExecuteAsync<TRequest, TResponse>(
+    private static Task<TResponse> ExecuteAsync<TRequest, TResponse>(
         TRequest request,
         Func<TRequest, CancellationToken, Task<TResponse>> handler,
+        IRequestInterceptor<TRequest, TResponse>[] interceptors,
         CancellationToken cancellationToken
     )
         where TRequest : IRequest<TResponse>
     {
         cancellationToken.ThrowIfCancellationRequested();
-
-        // Retrieve all registered request interceptors, keeping registration order
-        var interceptors = GetInterceptors<IRequestInterceptor<TRequest, TResponse>>(
-            typeof(TRequest).IsValueType || typeof(TResponse).IsValueType
-        );
-
-        if (interceptors.Length == 0)
-        {
-            // No interceptors registered, execute handler directly
-            return handler(request, cancellationToken);
-        }
 
         // Build the interceptor chain from innermost (handler) to outermost (first interceptor)
         var next = handler;
@@ -319,27 +360,18 @@ internal sealed partial class PulseMediator : IMediator
     /// <typeparam name="TResponse">The type of each item yielded.</typeparam>
     /// <param name="query">The streaming query to process.</param>
     /// <param name="handler">The final handler to execute after all interceptors.</param>
+    /// <param name="interceptors">The interceptors in registration order; not empty.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>An asynchronous sequence of result items produced by the pipeline.</returns>
-    private IAsyncEnumerable<TResponse> ExecuteStreamAsync<TQuery, TResponse>(
+    private static IAsyncEnumerable<TResponse> ExecuteStreamAsync<TQuery, TResponse>(
         TQuery query,
         Func<TQuery, CancellationToken, IAsyncEnumerable<TResponse>> handler,
+        IStreamQueryInterceptor<TQuery, TResponse>[] interceptors,
         CancellationToken cancellationToken
     )
         where TQuery : IStreamQuery<TResponse>
     {
         cancellationToken.ThrowIfCancellationRequested();
-
-        // Retrieve all registered stream query interceptors, keeping registration order
-        var interceptors = GetInterceptors<IStreamQueryInterceptor<TQuery, TResponse>>(
-            typeof(TQuery).IsValueType || typeof(TResponse).IsValueType
-        );
-
-        if (interceptors.Length == 0)
-        {
-            // No interceptors registered, execute handler directly
-            return handler(query, cancellationToken);
-        }
 
         // Build the interceptor chain from innermost (handler) to outermost (first interceptor)
         var next = handler;
@@ -355,6 +387,33 @@ internal sealed partial class PulseMediator : IMediator
         }
 
         return next(query, cancellationToken);
+    }
+
+    /// <summary>
+    /// Resolves the one handler of a command, query or stream query.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No handler or more than one handler is registered.</exception>
+    private THandler GetSingleHandler<THandler>()
+        where THandler : class
+    {
+        var services = _serviceProvider.GetServices<THandler>();
+        var handlers = services as THandler[] ?? [.. services];
+
+        if (handlers.Length == 0)
+        {
+            // Keeps the exception of the container for a missing handler
+            return _serviceProvider.GetRequiredService<THandler>();
+        }
+
+        // Any second registration counts, also one of the same type (e.g. scanning plus explicit registration)
+        if (handlers.Length > 1)
+        {
+            throw new InvalidOperationException(
+                $"{handlers.Length} handlers are registered for '{typeof(THandler)}': {string.Join(", ", handlers.Select(h => $"'{h.GetType()}'"))}. Register exactly one."
+            );
+        }
+
+        return handlers[0];
     }
 
     /// <summary>

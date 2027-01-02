@@ -61,10 +61,14 @@ public sealed class SequentialEventDispatcher : IEventDispatcher
         ArgumentNullException.ThrowIfNull(handlers);
         ArgumentNullException.ThrowIfNull(invoker);
 
-        var exceptions = new List<Exception>();
+        // Arrays are indexed: enumerating them through the interface allocates an enumerator
+        var array = handlers as IEventHandler<TEvent>[];
+        using var enumerator = array is null ? handlers.GetEnumerator() : null;
+        List<Exception>? exceptions = null;
 
-        foreach (var handler in handlers)
+        for (var i = 0; enumerator?.MoveNext() ?? i < array!.Length; i++)
         {
+            var handler = enumerator is null ? array![i] : enumerator.Current;
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
@@ -72,11 +76,11 @@ public sealed class SequentialEventDispatcher : IEventDispatcher
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                exceptions.Add(ex);
+                (exceptions ??= []).Add(ex);
             }
         }
 
-        if (exceptions is { Count: > 0 })
+        if (exceptions is not null)
         {
             throw new AggregateException("One or more event handlers failed.", exceptions);
         }

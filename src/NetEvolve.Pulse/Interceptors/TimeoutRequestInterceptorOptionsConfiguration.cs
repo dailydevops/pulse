@@ -9,7 +9,13 @@ using Microsoft.Extensions.Options;
 internal sealed class TimeoutRequestInterceptorOptionsConfiguration
     : IConfigureOptions<TimeoutRequestInterceptorOptions>
 {
-    private readonly IConfiguration _configuration;
+    private readonly IConfiguration? _configuration;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="TimeoutRequestInterceptorOptionsConfiguration"/> class for containers without an
+    /// <see cref="IConfiguration"/>; nothing is bound then. The container prefers the other constructor when it can.
+    /// </summary>
+    public TimeoutRequestInterceptorOptionsConfiguration() { }
 
     public TimeoutRequestInterceptorOptionsConfiguration(IConfiguration configuration)
     {
@@ -20,5 +26,5 @@ internal sealed class TimeoutRequestInterceptorOptionsConfiguration
 
     /// <inheritdoc />
     public void Configure(TimeoutRequestInterceptorOptions options) =>
-        _configuration.GetSection("Pulse:Timeout").Bind(options);
+        _configuration?.GetSection("Pulse:Timeout").Bind(options);
 }

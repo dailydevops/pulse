@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using NetEvolve.Pulse.Extensibility;
 using NetEvolve.Pulse.Extensibility.Idempotency;
 using NetEvolve.Pulse.Idempotency;
+using NetEvolve.Pulse.Internals;
 
 /// <summary>
 /// Request interceptor that enforces idempotency for commands implementing
@@ -52,20 +53,38 @@ internal sealed class IdempotencyCommandInterceptor<TRequest, TResponse> : IRequ
     }
 
     /// <inheritdoc />
-    public async Task<TResponse> HandleAsync(
+    public Task<TResponse> HandleAsync(
         TRequest request,
         Func<TRequest, CancellationToken, Task<TResponse>> handler,
         CancellationToken cancellationToken = default
+    )
+    {
+        // Cancellation takes the async path, which reports it through the returned task.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return HandleCoreAsync(request, handler!, cancellationToken);
+        }
+
+        // Requests this interceptor does not act on skip the async state machine.
+        if (handler is not null && request is not IIdempotentCommand<TResponse>)
+        {
+            return PassThrough.InvokeAsync(handler, request, cancellationToken);
+        }
+
+        return HandleCoreAsync(request, handler!, cancellationToken);
+    }
+
+    private async Task<TResponse> HandleCoreAsync(
+        TRequest request,
+        Func<TRequest, CancellationToken, Task<TResponse>> handler,
+        CancellationToken cancellationToken
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         ArgumentNullException.ThrowIfNull(handler);
 
-        if (request is not IIdempotentCommand<TResponse> idempotentCommand)
-        {
-            return await handler(request, cancellationToken).ConfigureAwait(false);
-        }
+        var idempotentCommand = (IIdempotentCommand<TResponse>)request;
 
         var store = _serviceProvider.GetService<IIdempotencyStore>();
         if (store is null)

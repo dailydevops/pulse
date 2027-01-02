@@ -8,7 +8,13 @@ using Microsoft.Extensions.Options;
 /// </summary>
 public sealed class QueryCachingOptionsConfiguration : IConfigureOptions<QueryCachingOptions>
 {
-    private readonly IConfiguration _configuration;
+    private readonly IConfiguration? _configuration;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="QueryCachingOptionsConfiguration"/> class for containers without an
+    /// <see cref="IConfiguration"/>; nothing is bound then. The container prefers the other constructor when it can.
+    /// </summary>
+    public QueryCachingOptionsConfiguration() { }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="QueryCachingOptionsConfiguration"/> class.
@@ -22,5 +28,6 @@ public sealed class QueryCachingOptionsConfiguration : IConfigureOptions<QueryCa
     }
 
     /// <inheritdoc />
-    public void Configure(QueryCachingOptions options) => _configuration.GetSection("Pulse:QueryCaching").Bind(options);
+    public void Configure(QueryCachingOptions options) =>
+        _configuration?.GetSection("Pulse:QueryCaching").Bind(options);
 }

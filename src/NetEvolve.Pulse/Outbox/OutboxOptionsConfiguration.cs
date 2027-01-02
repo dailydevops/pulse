@@ -8,7 +8,13 @@ using Microsoft.Extensions.Options;
 /// </summary>
 internal sealed class OutboxOptionsConfiguration : IConfigureOptions<OutboxOptions>
 {
-    private readonly IConfiguration _configuration;
+    private readonly IConfiguration? _configuration;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="OutboxOptionsConfiguration"/> class for containers without an
+    /// <see cref="IConfiguration"/>; nothing is bound then. The container prefers the other constructor when it can.
+    /// </summary>
+    public OutboxOptionsConfiguration() { }
 
     public OutboxOptionsConfiguration(IConfiguration configuration)
     {
@@ -18,5 +24,5 @@ internal sealed class OutboxOptionsConfiguration : IConfigureOptions<OutboxOptio
     }
 
     /// <inheritdoc />
-    public void Configure(OutboxOptions options) => _configuration.GetSection("Pulse:Outbox").Bind(options);
+    public void Configure(OutboxOptions options) => _configuration?.GetSection("Pulse:Outbox").Bind(options);
 }

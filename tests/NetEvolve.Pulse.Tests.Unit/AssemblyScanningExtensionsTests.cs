@@ -633,4 +633,34 @@ public class AssemblyScanningExtensionsTests
             CancellationToken cancellationToken = default
         ) => handler(message, cancellationToken);
     }
+
+    [Test]
+    public async Task AddInterceptorsFromAssembly_RegistersStreamQueryInterceptors()
+    {
+        var services = new ServiceCollection();
+        _ = services.AddPulse(c => c.AddInterceptorsFromAssemblyContaining<AssemblyScanningExtensionsTests>());
+
+        var registered = services.Any(d => d.ImplementationType == typeof(ScannedStreamInterceptor));
+
+        _ = await Assert.That(registered).IsTrue();
+    }
+
+    internal sealed class ScannedStreamQuery : IStreamQuery<int>
+    {
+        public string? CausationId { get; set; }
+        public string? CorrelationId { get; set; }
+    }
+
+    internal sealed class ScannedStreamInterceptor : IStreamQueryInterceptor<ScannedStreamQuery, int>
+    {
+        public IAsyncEnumerable<int> HandleAsync(
+            ScannedStreamQuery request,
+            Func<ScannedStreamQuery, CancellationToken, IAsyncEnumerable<int>> handler,
+            CancellationToken cancellationToken = default
+        )
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return handler(request, cancellationToken);
+        }
+    }
 }

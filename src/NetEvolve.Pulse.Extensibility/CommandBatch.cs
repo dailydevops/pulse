@@ -52,5 +52,33 @@ public sealed class CommandBatch
         return this;
     }
 
+    /// <summary>
+    /// Adds a command with a response to the batch.
+    /// </summary>
+    /// <typeparam name="TCommand">The type of command to add.</typeparam>
+    /// <typeparam name="TResponse">The type of response the command returns.</typeparam>
+    /// <param name="command">The command instance to add.</param>
+    /// <param name="onResult">
+    /// Called with the response right after the command succeeded, before the next command runs.
+    /// An exception thrown here stops the batch like a failing command.
+    /// </param>
+    /// <returns>The current <see cref="CommandBatch"/> instance to enable fluent chaining.</returns>
+    /// <exception cref="ArgumentNullException">Thrown if <paramref name="command"/> is <see langword="null"/>.</exception>
+    public CommandBatch Add<TCommand, TResponse>([NotNull] TCommand command, Action<TResponse>? onResult = null)
+        where TCommand : ICommand<TResponse>
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        _commands.Add(
+            async (mediator, ct) =>
+            {
+                var response = await mediator.SendAsync<TCommand, TResponse>(command, ct).ConfigureAwait(false);
+                onResult?.Invoke(response);
+            }
+        );
+
+        return this;
+    }
+
     internal IReadOnlyList<Func<IMediatorSendOnly, CancellationToken, Task>> Commands => _commands;
 }

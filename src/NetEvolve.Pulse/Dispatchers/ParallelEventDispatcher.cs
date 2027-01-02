@@ -4,13 +4,13 @@ using System.Collections.Concurrent;
 using NetEvolve.Pulse.Extensibility;
 
 /// <summary>
-/// Event dispatcher that executes handlers concurrently using parallel iteration.
+/// Event dispatcher that starts all handlers of an event concurrently.
 /// This is the default dispatcher providing optimal throughput for independent event handlers.
 /// </summary>
 /// <remarks>
 /// <para><strong>Execution Behavior:</strong></para>
-/// Handlers execute in parallel, leveraging available CPU cores for maximum throughput.
-/// The degree of parallelism is managed by the runtime based on system resources.
+/// All handlers are started at once on the thread pool; the processor count does not limit their number.
+/// Handlers may therefore wait for each other. Use <see cref="RateLimitedEventDispatcher"/> to bound concurrency.
 /// <para><strong>Error Handling:</strong></para>
 /// Individual handler failures do not prevent other handlers from executing.
 /// All handlers are executed regardless of failures. If any handlers fail, an
@@ -49,8 +49,7 @@ public sealed class ParallelEventDispatcher : IEventDispatcher
 {
     /// <inheritdoc />
     /// <remarks>
-    /// Uses <see cref="Parallel.ForEachAsync{TSource}(IEnumerable{TSource}, CancellationToken, Func{TSource, CancellationToken, ValueTask})"/>
-    /// for efficient parallel execution with automatic partitioning and work stealing.
+    /// Starts one thread pool task per handler and awaits <see cref="Task.WhenAll(IEnumerable{Task})"/>.
     /// Exceptions from individual handlers are collected and thrown as an <see cref="AggregateException"/>
     /// after all handlers have completed.
     /// </remarks>
@@ -87,19 +86,29 @@ public sealed class ParallelEventDispatcher : IEventDispatcher
 
         var exceptions = new ConcurrentBag<Exception>();
 
-        await Parallel
-            .ForEachAsync(handlers, cancellationToken, async (handler, token) =>
-            {
-                try
-                {
-                    await invoker(handler, message, token).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (!token.IsCancellationRequested)
-                {
-                    exceptions.Add(ex);
-                }
-            })
-            .ConfigureAwait(false);
+        // Every handler starts at once. Task.Run keeps a handler that blocks from holding back the next one.
+        var tasks = handlers
+            .Select(handler =>
+                Task.Run(
+                    async () =>
+                    {
+                        try
+                        {
+                            await invoker(handler, message, cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                        {
+                            exceptions.Add(ex);
+                        }
+                    },
+                    CancellationToken.None
+                )
+            )
+            .ToArray();
+
+        // Only cancellation leaves a handler task faulted; it is reported below once all handlers have finished
+        await Task.WhenAll(tasks).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (!exceptions.IsEmpty)
         {

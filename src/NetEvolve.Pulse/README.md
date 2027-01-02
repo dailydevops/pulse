@@ -128,6 +128,10 @@ public sealed class ShipOrderHandler : ICommandHandler<ShipOrderCommand, Void>
 }
 ```
 
+### One Handler per Request
+
+A command, query or stream query takes exactly one handler registration. Sending one with a second registration throws `InvalidOperationException`, also if both registrations name the same handler type. Register each handler either through assembly scanning or explicitly, not both. To replace a handler, for example in a test, remove the first registration (`services.RemoveAll<ICommandHandler<TCommand, TResponse>>()`) before you add the new one. Events take any number of handlers.
+
 ## Configuration
 
 ```csharp
@@ -155,13 +159,10 @@ services.AddPulse(config => config.AddQueryCaching(options =>
 {
     // Choose between absolute (default) and sliding expiration
     options.ExpirationMode = CacheExpirationMode.Sliding;
-
-    // Supply custom JsonSerializerOptions for cache serialization
-    options.JsonSerializerOptions = new JsonSerializerOptions
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-    };
 }));
+
+// Cached responses are serialized by the IPayloadSerializer, which uses JsonSerializerOptions
+services.Configure<JsonSerializerOptions>(options => options.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
 
 // 3. Implement ICacheableQuery<TResponse> on the queries you want cached
 public record GetProductQuery(Guid Id) : ICacheableQuery<ProductDto>

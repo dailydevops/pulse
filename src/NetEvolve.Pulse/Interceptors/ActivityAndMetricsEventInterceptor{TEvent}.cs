@@ -19,6 +19,9 @@ internal sealed class ActivityAndMetricsEventInterceptor<TEvent> : IEventInterce
     /// <summary>
     /// Counter <c>pulse.events.total</c>, tagged by type.
     /// </summary>
+    // The activity name depends on the event type only, so it is built once
+    private static readonly string _activityName = $"Event.{typeof(TEvent).Name}";
+
     private readonly Counter<long> _eventCounter;
 
     /// <summary>
@@ -103,7 +106,7 @@ internal sealed class ActivityAndMetricsEventInterceptor<TEvent> : IEventInterce
         var tags = new TagList { { EventType, eventType }, { EventName, eventName } };
 
         using var activity = Defaults.ActivitySource.StartActivity(
-            $"{eventType}.{eventName}",
+            _activityName,
             ActivityKind.Internal,
             parentId: null,
             tags: tags
@@ -132,9 +135,11 @@ internal sealed class ActivityAndMetricsEventInterceptor<TEvent> : IEventInterce
                 .SetTag(Success, value: true);
 
             // Record successful execution duration
+            var successTags = tags;
+            successTags.Add(Success, true);
             _eventDurationHistogram.Record(
                 TelemetryUnits.ToDuration(endTime - startTime, _useSemanticConventionUnits),
-                [.. tags, new(Success, true)]
+                successTags
             );
         }
         catch (Exception ex)
@@ -154,10 +159,16 @@ internal sealed class ActivityAndMetricsEventInterceptor<TEvent> : IEventInterce
                 .SetTag(Success, value: false);
 
             // Increment error counters and record failed execution duration
-            _errorsCounter.Add(1, [.. tags, new(ErrorType, errorType)]);
+            var errorTags = tags;
+            errorTags.Add(ErrorType, errorType);
+            _errorsCounter.Add(1, errorTags);
+
+            var failureTags = tags;
+            failureTags.Add(Success, false);
+            failureTags.Add(ErrorType, errorType);
             _eventDurationHistogram.Record(
                 TelemetryUnits.ToDuration(errorTime - startTime, _useSemanticConventionUnits),
-                [.. tags, new(Success, false), new(ErrorType, errorType)]
+                failureTags
             );
 
             throw;

@@ -79,7 +79,7 @@ public sealed class PrioritizedEventDispatcher : IEventDispatcher
         ArgumentNullException.ThrowIfNull(handlers);
         ArgumentNullException.ThrowIfNull(invoker);
 
-        var exceptions = new List<Exception>();
+        List<Exception>? exceptions = null;
 
         // OrderBy is a stable sort: handlers with equal priority keep their registration order.
         foreach (var handler in handlers.OrderBy(GetPriority))
@@ -91,11 +91,11 @@ public sealed class PrioritizedEventDispatcher : IEventDispatcher
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                exceptions.Add(ex);
+                (exceptions ??= []).Add(ex);
             }
         }
 
-        if (exceptions is { Count: > 0 })
+        if (exceptions is not null)
         {
             throw new AggregateException("One or more event handlers failed.", exceptions);
         }

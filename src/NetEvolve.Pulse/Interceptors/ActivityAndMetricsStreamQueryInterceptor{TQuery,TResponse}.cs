@@ -26,6 +26,7 @@ internal sealed class ActivityAndMetricsStreamQueryInterceptor<TQuery, TResponse
     /// Static fields in generic types are per type instantiation, so this is computed once per <typeparamref name="TQuery"/>.
     /// </summary>
     private static readonly string QueryName = typeof(TQuery).Name;
+    private static readonly string _activityName = $"StreamQuery.{typeof(TQuery).Name}";
 
     /// <summary>
     /// Cached response type name derived from the generic type parameter.
@@ -134,7 +135,7 @@ internal sealed class ActivityAndMetricsStreamQueryInterceptor<TQuery, TResponse
         };
 
         using var activity = Defaults.ActivitySource.StartActivity(
-            $"StreamQuery.{QueryName}",
+            _activityName,
             ActivityKind.Internal,
             parentId: null,
             tags: tags
@@ -246,22 +247,32 @@ internal sealed class ActivityAndMetricsStreamQueryInterceptor<TQuery, TResponse
                 .SetTag(ExceptionTimestamp, endTime)
                 .SetTag(Success, value: false);
 
-            _errorsCounter.Add(1, [.. tags, new(ErrorType, errorType)]);
-            _streamQueryDurationHistogram.Record(duration, [.. tags, new(Success, false), new(ErrorType, errorType)]);
+            var errorTags = tags;
+            errorTags.Add(ErrorType, errorType);
+            _errorsCounter.Add(1, errorTags);
+
+            var failureTags = tags;
+            failureTags.Add(Success, false);
+            failureTags.Add(ErrorType, errorType);
+            _streamQueryDurationHistogram.Record(duration, failureTags);
         }
         else if (completed)
         {
             // Status stays Unset on success, as required by the OpenTelemetry Trace API.
             _ = activity?.SetTag(ResponseTimestamp, endTime).SetTag(Success, value: true);
 
-            _streamQueryDurationHistogram.Record(duration, [.. tags, new(Success, true)]);
+            var successTags = tags;
+            successTags.Add(Success, true);
+            _streamQueryDurationHistogram.Record(duration, successTags);
         }
         else
         {
             // The consumer stopped early: not an error, so the status stays Unset.
             _ = activity?.SetTag(StreamCompleted, value: false);
 
-            _streamQueryDurationHistogram.Record(duration, [.. tags, new(StreamCompleted, false)]);
+            var stoppedTags = tags;
+            stoppedTags.Add(StreamCompleted, false);
+            _streamQueryDurationHistogram.Record(duration, stoppedTags);
         }
     }
 }

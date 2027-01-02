@@ -8,7 +8,13 @@ using Microsoft.Extensions.Options;
 /// </summary>
 internal sealed class LoggingInterceptorOptionsConfiguration : IConfigureOptions<LoggingInterceptorOptions>
 {
-    private readonly IConfiguration _configuration;
+    private readonly IConfiguration? _configuration;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="LoggingInterceptorOptionsConfiguration"/> class for containers without an
+    /// <see cref="IConfiguration"/>; nothing is bound then. The container prefers the other constructor when it can.
+    /// </summary>
+    public LoggingInterceptorOptionsConfiguration() { }
 
     public LoggingInterceptorOptionsConfiguration(IConfiguration configuration)
     {
@@ -19,5 +25,5 @@ internal sealed class LoggingInterceptorOptionsConfiguration : IConfigureOptions
 
     /// <inheritdoc />
     public void Configure(LoggingInterceptorOptions options) =>
-        _configuration.GetSection("Pulse:Logging").Bind(options);
+        _configuration?.GetSection("Pulse:Logging").Bind(options);
 }

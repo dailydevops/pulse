@@ -261,4 +261,55 @@ public class CommandBatchTests
             return Task.FromResult(Void.Completed);
         }
     }
+
+    [Test]
+    public async Task SendBatchAsync_CommandWithResponse_PassesResponseToCallback(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var services = new ServiceCollection();
+        _ = services.AddPulse();
+        _ = services.AddScoped<ICommandHandler<NumberCommand, int>, NumberCommandHandler>();
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var results = new List<int>();
+        var batch = new CommandBatch()
+            .Add<NumberCommand, int>(new NumberCommand(), results.Add)
+            .Add<NumberCommand, int>(new NumberCommand());
+
+        await scope.ServiceProvider.GetRequiredService<IMediator>().SendBatchAsync(batch, cancellationToken);
+
+        using (Assert.Multiple())
+        {
+            _ = await Assert.That(batch.Count).IsEqualTo(2);
+            _ = await Assert.That(results).Count().IsEqualTo(1);
+            _ = await Assert.That(results[0]).IsEqualTo(42);
+        }
+    }
+
+    [Test]
+    public async Task CommandBatch_Add_WithNullCommandWithResponse_ThrowsArgumentNullException()
+    {
+        var batch = new CommandBatch();
+
+        _ = await Assert
+            .That(() => batch.Add<NumberCommand, int>(null!))
+            .Throws<ArgumentNullException>()
+            .WithParameterName("command");
+    }
+
+    private sealed class NumberCommand : ICommand<int>
+    {
+        public string? CausationId { get; set; }
+        public string? CorrelationId { get; set; }
+    }
+
+    private sealed class NumberCommandHandler : ICommandHandler<NumberCommand, int>
+    {
+        public Task<int> HandleAsync(NumberCommand command, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(42);
+        }
+    }
 }
