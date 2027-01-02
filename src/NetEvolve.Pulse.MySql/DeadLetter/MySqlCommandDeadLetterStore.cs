@@ -105,7 +105,10 @@ internal sealed class MySqlCommandDeadLetterStore : ICommandDeadLetterStore
                 _ = command.Parameters.AddWithValue("@id", Guid.NewGuid().ToByteArray());
                 _ = command.Parameters.AddWithValue("@commandType", commandType);
                 _ = command.Parameters.AddWithValue("@payload", payload);
-                _ = command.Parameters.AddWithValue("@exceptionType", exception.GetType().AssemblyQualifiedName);
+                _ = command.Parameters.AddWithValue(
+                    "@exceptionType",
+                    MySqlCommandDeadLetterManagement.GetExceptionTypeName(exception)
+                );
                 _ = command.Parameters.AddWithValue("@exceptionMessage", exception.Message);
                 _ = command.Parameters.AddWithValue("@occurredAtTicks", _timeProvider.GetUtcNow().UtcTicks);
                 _ = command.Parameters.AddWithValue("@attemptCount", 1);

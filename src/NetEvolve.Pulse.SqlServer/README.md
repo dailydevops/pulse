@@ -81,7 +81,7 @@ To use custom names, change the `:setvar` values before executing:
 The script creates:
 
 - The configured schema (default: `[pulse]`)
-- The `[OutboxMessage]` table with two optimized non-clustered indexes
+- The `[OutboxMessage]` table with three optimized non-clustered indexes
 
 **Core stored procedures:**
 
@@ -401,7 +401,8 @@ services.AddPulse(config => config
 
 The default schema includes optimized indexes for:
 
-- Pending message polling (`Status`, `CreatedAt`)
+- Claiming pending messages (`CreatedAt`) where Status in (0, 1)
+- Failed message retries (`Status`, `CreatedAt`) where Status in (0, 3)
 - Completed message cleanup (`Status`, `ProcessedAt`)
 
 ### Stored Procedures

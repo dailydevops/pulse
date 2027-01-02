@@ -101,7 +101,10 @@ internal sealed class SQLiteCommandDeadLetterStore : ICommandDeadLetterStore
                 _ = command.Parameters.AddWithValue("@id", Guid.NewGuid().ToString());
                 _ = command.Parameters.AddWithValue("@commandType", commandType);
                 _ = command.Parameters.AddWithValue("@payload", payload);
-                _ = command.Parameters.AddWithValue("@exceptionType", exception.GetType().AssemblyQualifiedName);
+                _ = command.Parameters.AddWithValue(
+                    "@exceptionType",
+                    SQLiteCommandDeadLetterManagement.GetExceptionTypeName(exception)
+                );
                 _ = command.Parameters.AddWithValue("@exceptionMessage", exception.Message);
                 _ = command.Parameters.AddWithValue("@occurredAt", _timeProvider.GetUtcNow());
                 _ = command.Parameters.AddWithValue("@attemptCount", 1);

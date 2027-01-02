@@ -543,8 +543,8 @@ internal sealed partial class OutboxProcessorHostedService : BackgroundService
     /// <item><description>Records metrics for failed and dead-lettered message counts</description></item>
     /// </list>
     /// <para><strong>Timeout Handling:</strong></para>
-    /// A per-batch timeout is applied using the global <see cref="OutboxProcessorOptions.ProcessingTimeout"/>,
-    /// not per-message timeouts.
+    /// The timeout applies to the whole batch, not to each message. A batch holds one event type, so the
+    /// effective <see cref="OutboxProcessorOptions.ProcessingTimeout"/> of that event type applies.
     /// </remarks>
     /// <param name="repository">The repository resolved for this work item.</param>
     /// <param name="messages">The ordered array of outbox messages to send as a batch.</param>
@@ -561,7 +561,7 @@ internal sealed partial class OutboxProcessorHostedService : BackgroundService
         try
         {
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutCts.CancelAfter(_options.ProcessingTimeout);
+            timeoutCts.CancelAfter(_options.GetEffectiveProcessingTimeout(messages[0].EventType));
 
             await _transport.SendBatchAsync(messages, timeoutCts.Token).ConfigureAwait(false);
 

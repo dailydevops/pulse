@@ -61,12 +61,9 @@ public class ApplicationDbContext : DbContext, IOutboxDbContext
     {
         base.OnModelCreating(modelBuilder);
 
-        // The factory automatically selects the right configuration for the active provider
-        modelBuilder.ApplyConfiguration(OutboxMessageConfigurationFactory.Create(this));
-
-        // Or with custom options
-        // modelBuilder.ApplyConfiguration(OutboxMessageConfigurationFactory.Create(this,
-        //     Options.Create(new OutboxOptions { Schema = "myschema" })));
+        // Selects the right configuration for the active provider.
+        // Schema and table name come from the registered OutboxOptions.
+        modelBuilder.ApplyPulseConfiguration(this);
     }
 }
 ```
@@ -163,7 +160,7 @@ When you publish through `IMediator.PublishAsync`, the outbox writes through the
 
 ## Multi-Provider Support
 
-`OutboxMessageConfigurationFactory.Create(this)` automatically picks the right column types
+`modelBuilder.ApplyPulseConfiguration(this)` automatically picks the right column types
 and index filter syntax for the active provider. Use it in `OnModelCreating` once and swap
 providers without touching the DbContext:
 
@@ -171,7 +168,7 @@ providers without touching the DbContext:
 protected override void OnModelCreating(ModelBuilder modelBuilder)
 {
     base.OnModelCreating(modelBuilder);
-    modelBuilder.ApplyConfiguration(OutboxMessageConfigurationFactory.Create(this));
+    modelBuilder.ApplyPulseConfiguration(this);
 }
 ```
 
@@ -215,30 +212,14 @@ services.AddDbContext<ApplicationDbContext>(options =>
 
 > [!NOTE]
 > MySQL does not support filtered (partial) indexes. The pending and completed message
-> indexes are created as plain indexes without a `WHERE` clause. The factory handles this
+> indexes are created as plain indexes without a `WHERE` clause. `ApplyPulseConfiguration` handles this
 > automatically — no configuration changes are required.
 
 ### Other Providers
 
-For providers not listed above, derive from `OutboxMessageConfigurationBase` directly
-and return the appropriate filter syntax from `PendingMessagesFilter` and
-`CompletedMessagesFilter` (return `null` for databases without partial-index support):
-
-```csharp
-internal sealed class MyCustomOutboxMessageConfiguration : OutboxMessageConfigurationBase
-{
-    public MyCustomOutboxMessageConfiguration(IOptions<OutboxOptions> options)
-        : base(options) { }
-
-    // Return null if the database does not support filtered indexes
-    protected override string? PendingMessagesFilter => null;
-    protected override string? CompletedMessagesFilter => null;
-}
-
-// In OnModelCreating:
-modelBuilder.ApplyConfiguration(new MyCustomOutboxMessageConfiguration(
-    Options.Create(new OutboxOptions())));
-```
+`ApplyPulseConfiguration` throws a `NotSupportedException` for providers not listed above. Map the
+entity with your own `IEntityTypeConfiguration<OutboxMessage>` instead, using the column names from
+`OutboxMessageSchema.Columns`.
 
 ## Migration Examples
 
@@ -278,7 +259,7 @@ migrationBuilder.CreateIndex(
 
 ## Schema Interchangeability
 
-This provider produces the same table structure as the SQL Server ADO.NET provider, allowing you to:
+This provider produces the same table structure as the SQL Server and SQLite ADO.NET providers, allowing you to:
 
 1. **Switch providers**: Start with EF for development, move to ADO.NET for production
 2. **Mix providers**: Use EF for writes (business transactions) and ADO.NET for reads (background processor)
@@ -293,6 +274,35 @@ services.AddPulse(config => config
     // or:
     // .AddSqlServerOutbox(connectionString)
 );
+```
+
+### Migrating SQLite data from earlier versions
+
+**Breaking change.** Earlier versions stored timestamps as `INTEGER` ticks and identifiers as uppercase `TEXT` on SQLite. The ADO.NET provider could not read those rows. All four tables now use the ADO.NET format: UTC timestamps and lowercase identifiers as `TEXT`.
+
+Existing databases need two steps. Back up the database first and stop all writers.
+
+1. Add and apply a migration for the column type change: `dotnet ef migrations add PulseSqliteTextColumns`.
+2. Convert the stored values in a second, separate migration with `migrationBuilder.Sql(...)`, or run the script directly. Remove the statements for tables you do not use, and adjust the table names if you configured others. The script can be run again without harm.
+
+```sql
+UPDATE "OutboxMessage" SET
+    "Id" = lower("Id"),
+    "CreatedAt" = CASE WHEN "CreatedAt" LIKE '%-%' THEN "CreatedAt" ELSE strftime('%Y-%m-%d %H:%M:%S', CAST("CreatedAt" AS INTEGER) / 10000000 - 62135596800, 'unixepoch') || CASE CAST("CreatedAt" AS INTEGER) % 10000000 WHEN 0 THEN '' ELSE '.' || rtrim(printf('%07d', CAST("CreatedAt" AS INTEGER) % 10000000), '0') END || '+00:00' END,
+    "UpdatedAt" = CASE WHEN "UpdatedAt" LIKE '%-%' THEN "UpdatedAt" ELSE strftime('%Y-%m-%d %H:%M:%S', CAST("UpdatedAt" AS INTEGER) / 10000000 - 62135596800, 'unixepoch') || CASE CAST("UpdatedAt" AS INTEGER) % 10000000 WHEN 0 THEN '' ELSE '.' || rtrim(printf('%07d', CAST("UpdatedAt" AS INTEGER) % 10000000), '0') END || '+00:00' END,
+    "ProcessedAt" = CASE WHEN "ProcessedAt" LIKE '%-%' THEN "ProcessedAt" ELSE strftime('%Y-%m-%d %H:%M:%S', CAST("ProcessedAt" AS INTEGER) / 10000000 - 62135596800, 'unixepoch') || CASE CAST("ProcessedAt" AS INTEGER) % 10000000 WHEN 0 THEN '' ELSE '.' || rtrim(printf('%07d', CAST("ProcessedAt" AS INTEGER) % 10000000), '0') END || '+00:00' END,
+    "NextRetryAt" = CASE WHEN "NextRetryAt" LIKE '%-%' THEN "NextRetryAt" ELSE strftime('%Y-%m-%d %H:%M:%S', CAST("NextRetryAt" AS INTEGER) / 10000000 - 62135596800, 'unixepoch') || CASE CAST("NextRetryAt" AS INTEGER) % 10000000 WHEN 0 THEN '' ELSE '.' || rtrim(printf('%07d', CAST("NextRetryAt" AS INTEGER) % 10000000), '0') END || '+00:00' END;
+
+UPDATE "CommandDeadLetter" SET
+    "Id" = lower("Id"),
+    "OccurredAt" = CASE WHEN "OccurredAt" LIKE '%-%' THEN "OccurredAt" ELSE strftime('%Y-%m-%d %H:%M:%S', CAST("OccurredAt" AS INTEGER) / 10000000 - 62135596800, 'unixepoch') || CASE CAST("OccurredAt" AS INTEGER) % 10000000 WHEN 0 THEN '' ELSE '.' || rtrim(printf('%07d', CAST("OccurredAt" AS INTEGER) % 10000000), '0') END || '+00:00' END;
+
+UPDATE "AuditEntry" SET
+    "Id" = lower("Id"),
+    "OccurredAt" = CASE WHEN "OccurredAt" LIKE '%-%' THEN "OccurredAt" ELSE strftime('%Y-%m-%d %H:%M:%S', CAST("OccurredAt" AS INTEGER) / 10000000 - 62135596800, 'unixepoch') || CASE CAST("OccurredAt" AS INTEGER) % 10000000 WHEN 0 THEN '' ELSE '.' || rtrim(printf('%07d', CAST("OccurredAt" AS INTEGER) % 10000000), '0') END || '+00:00' END;
+
+UPDATE "IdempotencyKey" SET
+    "CreatedAt" = CASE WHEN "CreatedAt" LIKE '%-%' THEN "CreatedAt" ELSE strftime('%Y-%m-%dT%H:%M:%S', CAST("CreatedAt" AS INTEGER) / 10000000 - 62135596800, 'unixepoch') || '.' || printf('%07d', CAST("CreatedAt" AS INTEGER) % 10000000) || '+00:00' END;
 ```
 
 ## Performance Considerations
@@ -321,7 +331,7 @@ services.AddPulse(config => config
 - Keys can be up to 450 characters long (`IdempotencyKeySchema.MaxLengths.IdempotencyKey`). The store and the repository reject a longer key with an `ArgumentOutOfRangeException` before it touches the database.
 - On SQL Server the key column is `nvarchar(450)` with the collation `Latin1_General_100_BIN2`, because a clustered index key is limited to 900 bytes. On MySQL it is `varchar(500)` with the collation `utf8mb4_bin`. Keys are case-sensitive on every provider.
 
-Existing SQL Server and MySQL databases created with an earlier release need a new migration for these column changes (`dotnet ef migrations add IdempotencyKeyExactComparison`). Keys longer than 450 characters could never be stored in the old SQL Server column, so no key is truncated. The PostgreSQL (`character varying(500)`) and SQLite (`TEXT`) models are unchanged and need no migration.
+Existing SQL Server and MySQL databases created with an earlier release need a new migration for these column changes (`dotnet ef migrations add IdempotencyKeyExactComparison`). Keys longer than 450 characters could never be stored in the old SQL Server column, so no key is truncated. The PostgreSQL (`character varying(500)`) and SQLite (`TEXT`) key columns are unchanged.
 
 ## Processing Lease Reclaim
 

@@ -599,6 +599,68 @@ internal sealed class MySqlOutboxRepository : IOutboxRepository
         }
     }
 
+    /// <inheritdoc />
+    public Task MarkAsCompletedAsync(
+        IReadOnlyCollection<Guid> messageIds,
+        CancellationToken cancellationToken = default
+    ) => UpdateByIdsAsync(_markCompletedSql, messageIds, null, cancellationToken);
+
+    /// <inheritdoc />
+    public Task MarkAsFailedAsync(
+        IReadOnlyCollection<Guid> messageIds,
+        string errorMessage,
+        CancellationToken cancellationToken = default
+    ) => UpdateByIdsAsync(_markFailedSql, messageIds, errorMessage, cancellationToken);
+
+    /// <inheritdoc />
+    public Task MarkAsDeadLetterAsync(
+        IReadOnlyCollection<Guid> messageIds,
+        string errorMessage,
+        CancellationToken cancellationToken = default
+    ) => UpdateByIdsAsync(_markDeadLetterSql, messageIds, errorMessage, cancellationToken);
+
+    /// <summary>
+    /// Runs a single-message state change for all <paramref name="messageIds"/> as one statement.
+    /// </summary>
+    private async Task UpdateByIdsAsync(
+        string singleMessageSql,
+        IReadOnlyCollection<Guid> messageIds,
+        string? errorMessage,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        ArgumentNullException.ThrowIfNull(messageIds);
+
+        if (messageIds.Count == 0)
+        {
+            return;
+        }
+
+        var ids = messageIds.Select(id => id.ToByteArray()).ToList();
+        var sql = singleMessageSql.Replace(
+            "= @messageId",
+            $"IN ({BuildInParameters(ids.Count)})",
+            StringComparison.Ordinal
+        );
+
+        var connection = await CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using (connection.ConfigureAwait(false))
+        {
+            var command = new MySqlCommand(sql, connection);
+            await using (command.ConfigureAwait(false))
+            {
+                _ = command.Parameters.AddWithValue("@nowTicks", _timeProvider.GetUtcNow().UtcTicks);
+                // The completed statement has no @error placeholder; MySQL ignores the extra parameter.
+                _ = command.Parameters.AddWithValue("@error", (object?)errorMessage ?? DBNull.Value);
+                AddIdParameters(command, ids);
+
+                _ = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
     /// <summary>
     /// Opens and returns a new <see cref="MySqlConnection"/> using the stored connection string.
     /// The caller is responsible for disposing the connection.

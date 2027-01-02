@@ -48,6 +48,11 @@ SELECT 'CREATE INDEX IF NOT EXISTS '
        || printf('"%w"', coalesce(@table_name, 'OutboxMessage'))
        || ' ("Status", "CreatedAt") WHERE "Status" IN (0, 3);';
 SELECT 'CREATE INDEX IF NOT EXISTS '
+       || printf('"IX_%w_Claim_CreatedAt"', coalesce(@table_name, 'OutboxMessage'))
+       || ' ON '
+       || printf('"%w"', coalesce(@table_name, 'OutboxMessage'))
+       || ' ("CreatedAt") WHERE "Status" IN (0, 1);';
+SELECT 'CREATE INDEX IF NOT EXISTS '
        || printf('"IX_%w_Status_ProcessedAt"', coalesce(@table_name, 'OutboxMessage'))
        || ' ON '
        || printf('"%w"', coalesce(@table_name, 'OutboxMessage'))

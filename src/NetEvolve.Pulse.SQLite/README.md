@@ -39,7 +39,6 @@ dotnet add package NetEvolve.Pulse.SQLite
 
 ```csharp
 using NetEvolve.Pulse;
-using NetEvolve.Pulse.SQLite;
 
 services.AddPulse(config => config
     .AddOutbox()
@@ -83,10 +82,6 @@ services.AddPulse(config => config
         opts.ConnectionString = "Data Source=outbox.db";
         opts.TableName = "OutboxMessage";
         opts.EnableWalMode = true;
-        opts.JsonSerializerOptions = new JsonSerializerOptions
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-        };
     }));
 ```
 

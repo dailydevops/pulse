@@ -289,25 +289,17 @@ internal sealed class SqlServerOutboxRepository : IOutboxRepository
 
         var now = _timeProvider.GetUtcNow();
 
-        var connection = await CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await using (connection.ConfigureAwait(false))
-        {
-            foreach (var messageId in messageIds)
-            {
-                var command = new SqlCommand(_markCompletedSql, connection)
+        await ExecuteForEachAsync(
+                _markCompletedSql,
+                messageIds,
+                parameters =>
                 {
-                    CommandType = CommandType.StoredProcedure,
-                };
-                await using (command.ConfigureAwait(false))
-                {
-                    _ = command.Parameters.AddWithValue("@messageId", messageId);
-                    _ = command.Parameters.AddWithValue("@processedAtUtc", now);
-                    _ = command.Parameters.AddWithValue("@updatedAtUtc", now);
-
-                    _ = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-                }
-            }
-        }
+                    _ = parameters.AddWithValue("@processedAtUtc", now);
+                    _ = parameters.AddWithValue("@updatedAtUtc", now);
+                },
+                cancellationToken
+            )
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -354,22 +346,17 @@ internal sealed class SqlServerOutboxRepository : IOutboxRepository
 
         var now = _timeProvider.GetUtcNow();
 
-        var connection = await CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await using (connection.ConfigureAwait(false))
-        {
-            foreach (var messageId in messageIds)
-            {
-                var command = new SqlCommand(_markFailedSql, connection) { CommandType = CommandType.StoredProcedure };
-                await using (command.ConfigureAwait(false))
+        await ExecuteForEachAsync(
+                _markFailedSql,
+                messageIds,
+                parameters =>
                 {
-                    _ = command.Parameters.AddWithValue("@messageId", messageId);
-                    _ = command.Parameters.AddWithValue("@error", (object?)errorMessage ?? DBNull.Value);
-                    _ = command.Parameters.AddWithValue("@nowUtc", now);
-
-                    _ = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-                }
-            }
-        }
+                    _ = parameters.AddWithValue("@error", (object?)errorMessage ?? DBNull.Value);
+                    _ = parameters.AddWithValue("@nowUtc", now);
+                },
+                cancellationToken
+            )
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -447,25 +434,17 @@ internal sealed class SqlServerOutboxRepository : IOutboxRepository
 
         var now = _timeProvider.GetUtcNow();
 
-        var connection = await CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await using (connection.ConfigureAwait(false))
-        {
-            foreach (var messageId in messageIds)
-            {
-                var command = new SqlCommand(_markDeadLetterSql, connection)
+        await ExecuteForEachAsync(
+                _markDeadLetterSql,
+                messageIds,
+                parameters =>
                 {
-                    CommandType = CommandType.StoredProcedure,
-                };
-                await using (command.ConfigureAwait(false))
-                {
-                    _ = command.Parameters.AddWithValue("@messageId", messageId);
-                    _ = command.Parameters.AddWithValue("@error", (object?)errorMessage ?? DBNull.Value);
-                    _ = command.Parameters.AddWithValue("@nowUtc", now);
-
-                    _ = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-                }
-            }
-        }
+                    _ = parameters.AddWithValue("@error", (object?)errorMessage ?? DBNull.Value);
+                    _ = parameters.AddWithValue("@nowUtc", now);
+                },
+                cancellationToken
+            )
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -485,6 +464,41 @@ internal sealed class SqlServerOutboxRepository : IOutboxRepository
 
                 var result = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
                 return result is int count ? count : 0;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Executes a single-message stored procedure for every identifier, sending all calls in one round trip.
+    /// </summary>
+    /// <param name="procedure">The stored procedure with a <c>@messageId</c> parameter.</param>
+    /// <param name="messageIds">The identifiers to process.</param>
+    /// <param name="addParameters">Adds the parameters which are the same for all identifiers.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    private async Task ExecuteForEachAsync(
+        string procedure,
+        IReadOnlyCollection<Guid> messageIds,
+        Action<SqlParameterCollection> addParameters,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var connection = await CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using (connection.ConfigureAwait(false))
+        {
+            var batch = new SqlBatch(connection);
+            await using (batch.ConfigureAwait(false))
+            {
+                foreach (var messageId in messageIds)
+                {
+                    var command = new SqlBatchCommand(procedure) { CommandType = CommandType.StoredProcedure };
+                    _ = command.Parameters.AddWithValue("@messageId", messageId);
+                    addParameters(command.Parameters);
+                    batch.BatchCommands.Add(command);
+                }
+
+                _ = await batch.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
         }
     }

@@ -59,6 +59,16 @@ BEGIN
 END
 GO
 
+-- Index for claiming pending messages (Pending and Processing). Separate from the table creation,
+-- so that re-running this script adds it to existing tables.
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE [object_id] = OBJECT_ID(N'[$(SchemaName)].[$(TableName)]') AND [name] = N'IX_$(TableName)_Claim_CreatedAt')
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_$(TableName)_Claim_CreatedAt]
+        ON [$(SchemaName)].[$(TableName)] ([CreatedAt])
+        WHERE [Status] IN (0, 1);
+END
+GO
+
 -- ============================================================================
 -- Stored Procedures
 -- ============================================================================
@@ -93,10 +103,12 @@ BEGIN
             [Error],
             [Status]
         FROM [$(SchemaName)].[$(TableName)] WITH (ROWLOCK, READPAST)
-        WHERE ([Status] = 0 -- Pending
-               AND ([NextRetryAt] IS NULL OR [NextRetryAt] <= @nowUtc))
-           OR ([Status] = 1 -- Processing, but the claim lease has expired (worker crash/cancellation/unhandled exception)
-               AND [UpdatedAt] <= @leaseExpiredBeforeUtc)
+        -- The IN term is implied by the branches below; it lets the optimizer use the filtered claim index.
+        WHERE [Status] IN (0, 1)
+          AND (([Status] = 0 -- Pending
+                AND ([NextRetryAt] IS NULL OR [NextRetryAt] <= @nowUtc))
+            OR ([Status] = 1 -- Processing, but the claim lease has expired (worker crash/cancellation/unhandled exception)
+                AND [UpdatedAt] <= @leaseExpiredBeforeUtc))
         ORDER BY [CreatedAt]
     )
     UPDATE CTE

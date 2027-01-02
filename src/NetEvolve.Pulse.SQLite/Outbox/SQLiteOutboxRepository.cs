@@ -117,14 +117,18 @@ internal sealed class SQLiteOutboxRepository : IOutboxRepository
             WHERE "{OutboxMessageSchema.Columns.Id}" IN (
                 SELECT "{OutboxMessageSchema.Columns.Id}"
                 FROM {table}
-                WHERE (
-                    "{OutboxMessageSchema.Columns.Status}" = 0
-                    AND ("{OutboxMessageSchema.Columns.NextRetryAt}" IS NULL
-                         OR "{OutboxMessageSchema.Columns.NextRetryAt}" <= @nowUtc)
-                  )
-                  OR (
-                    "{OutboxMessageSchema.Columns.Status}" = 1
-                    AND "{OutboxMessageSchema.Columns.UpdatedAt}" <= @leaseExpiredBeforeUtc
+                -- The IN term is implied by the branches below; it lets the planner use the partial claim index.
+                WHERE "{OutboxMessageSchema.Columns.Status}" IN (0, 1)
+                  AND (
+                    (
+                      "{OutboxMessageSchema.Columns.Status}" = 0
+                      AND ("{OutboxMessageSchema.Columns.NextRetryAt}" IS NULL
+                           OR "{OutboxMessageSchema.Columns.NextRetryAt}" <= @nowUtc)
+                    )
+                    OR (
+                      "{OutboxMessageSchema.Columns.Status}" = 1
+                      AND "{OutboxMessageSchema.Columns.UpdatedAt}" <= @leaseExpiredBeforeUtc
+                    )
                   )
                 ORDER BY "{OutboxMessageSchema.Columns.CreatedAt}"
                 LIMIT @batchSize

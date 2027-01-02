@@ -105,7 +105,7 @@ internal sealed class SqlServerCommandDeadLetterStore : ICommandDeadLetterStore
                 _ = command.Parameters.AddWithValue("@Payload", payload);
                 _ = command.Parameters.AddWithValue(
                     "@ExceptionType",
-                    (object?)exception.GetType().AssemblyQualifiedName ?? DBNull.Value
+                    (object?)SqlServerCommandDeadLetterManagement.GetExceptionTypeName(exception) ?? DBNull.Value
                 );
                 _ = command.Parameters.AddWithValue("@ExceptionMessage", (object?)exception.Message ?? DBNull.Value);
                 _ = command.Parameters.AddWithValue("@OccurredAt", _timeProvider.GetUtcNow());

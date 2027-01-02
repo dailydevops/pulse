@@ -44,7 +44,7 @@ internal sealed class EntityFrameworkAuditManagement<TContext> : IAuditManagemen
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(filter.Take);
         ArgumentOutOfRangeException.ThrowIfNegative(filter.Skip);
 
-        var query = _context.AuditEntries.AsQueryable();
+        var query = _context.AuditEntries.AsNoTracking();
 
         if (filter.CommandType is not null)
         {
