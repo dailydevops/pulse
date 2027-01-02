@@ -53,6 +53,20 @@ public sealed class QueueAllocationTests
         _ = await Assert.That(bytes).IsLessThanOrEqualTo(64);
     }
 
+    [Test]
+    public async Task AzureQueueStorage_decode_allocates_only_the_body()
+    {
+        var text = Convert.ToBase64String(new byte[48 * 1024]);
+
+        var bytes = Measure(() => _ = Decode(null, text), 100);
+        Console.WriteLine($"MEASURE AQS decode, 48 KiB payload: {bytes} B");
+
+        _ = await Assert.That(bytes).IsLessThanOrEqualTo((48 * 1024) + 64);
+    }
+
+    [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "Decode")]
+    private static extern byte[] Decode(AzureQueueStorageQueueReceiver? receiver, string text);
+
     private static class Accessor<T>
     {
         [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "TryDeserialize")]
