@@ -17,6 +17,8 @@ public sealed class OutboxEncryptionTests
     [Arguments("{\"name\":\"Jürgen ✓\"}")]
     public async Task EncryptAsync_ThenDecryptAsync_ReturnsPlaintext(string plaintext, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+
         var encryptor = CreateEncryptor();
 
         var ciphertext = await encryptor.EncryptAsync(plaintext, token).ConfigureAwait(false);
@@ -29,6 +31,8 @@ public sealed class OutboxEncryptionTests
     [Test]
     public async Task DecryptAsync_WithModifiedCiphertext_Throws(CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+
         var encryptor = CreateEncryptor();
         var envelope = Convert.FromBase64String(await encryptor.EncryptAsync("secret", token).ConfigureAwait(false));
         envelope[^1] ^= 1;
@@ -39,10 +43,14 @@ public sealed class OutboxEncryptionTests
     }
 
     [Test]
-    public async Task DecryptAsync_WithTruncatedCiphertext_Throws(CancellationToken token) =>
+    public async Task DecryptAsync_WithTruncatedCiphertext_Throws(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+
         _ = await Assert
             .That(async () => await CreateEncryptor().DecryptAsync("AAAA", token))
             .Throws<CryptographicException>();
+    }
 
     [Test]
     [Arguments(0)]
@@ -81,6 +89,8 @@ public sealed class OutboxEncryptionTests
     [Test]
     public async Task UnprotectAsync_WithEncryptedPayload_ReturnsCopyAndKeepsStoredMessage(CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+
         var encryptor = new ReverseEncryptor();
         var stored = Create(await OutboxPayloadProtection.ProtectAsync(encryptor, "abc", token).ConfigureAwait(false));
 
@@ -94,6 +104,8 @@ public sealed class OutboxEncryptionTests
     [Test]
     public async Task UnprotectAsync_WithPlaintextPayload_ReturnsSameMessage(CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+
         var stored = Create("{}");
 
         var delivery = await OutboxPayloadProtection
@@ -104,10 +116,14 @@ public sealed class OutboxEncryptionTests
     }
 
     [Test]
-    public async Task UnprotectAsync_WithoutEncryptor_RejectsEncryptedPayload(CancellationToken token) =>
+    public async Task UnprotectAsync_WithoutEncryptor_RejectsEncryptedPayload(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+
         _ = await Assert
             .That(async () => await OutboxPayloadProtection.UnprotectAsync(null, Create("enc:v1:x"), token))
             .Throws<InvalidOperationException>();
+    }
 
     private static OutboxMessage Create(string payload) =>
         new()

@@ -202,6 +202,8 @@ public sealed class OutboxEventStoreTests
     [Test]
     public async Task StoreAsync_WithEncryptor_PersistsMarkedCiphertext(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         var repository = new TrackingOutboxRepository();
         var store = new OutboxEventStore(
             repository,
