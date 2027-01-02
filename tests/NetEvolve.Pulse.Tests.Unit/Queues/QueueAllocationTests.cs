@@ -19,6 +19,28 @@ public sealed class QueueAllocationTests
 
     private static readonly Job Item = new(1);
 
+    // The operations measured here complete synchronously, which keeps their allocations on one thread.
+    private static async Task<long> MeasureAsync(Func<Task> action)
+    {
+        var thread = Environment.CurrentManagedThreadId;
+        for (var i = 0; i < Count; i++)
+        {
+            await action();
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < Count; i++)
+        {
+            await action();
+        }
+
+        var bytes = (GC.GetAllocatedBytesForCurrentThread() - before) / Count;
+
+        return thread == Environment.CurrentManagedThreadId
+            ? bytes
+            : throw new InvalidOperationException("A measured operation did not complete synchronously.");
+    }
+
     private static long Measure(Action action, int count = Count)
     {
         for (var i = 0; i < count; i++)
@@ -33,6 +55,46 @@ public sealed class QueueAllocationTests
         }
 
         return (GC.GetAllocatedBytesForCurrentThread() - before) / count;
+    }
+
+    [Test]
+    public async Task Lifo_enqueue_without_waiter_allocates_only_the_entry()
+    {
+        await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>(o => o.UseLifo()));
+        var queue = host.Queue;
+
+        var bytes = await MeasureAsync(() => queue.EnqueueAsync(Item));
+        Console.WriteLine($"MEASURE lifo enqueue: {bytes} B/item");
+
+        // QueuedItem plus the node of the sorted set.
+        _ = await Assert.That(bytes).IsLessThanOrEqualTo(112);
+    }
+
+    [Test]
+    public async Task Capacity_that_never_blocks_costs_no_allocation_on_dequeue(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var untracked = await DequeueBytesAsync(null, cancellationToken);
+        var tracked = await DequeueBytesAsync(int.MaxValue, cancellationToken);
+        Console.WriteLine($"MEASURE fifo dequeue: untracked {untracked} B/item, with capacity {tracked} B/item");
+
+        _ = await Assert.That(tracked).IsEqualTo(untracked);
+    }
+
+    private static async Task<long> DequeueBytesAsync(int? capacity, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>(o => o.Capacity = capacity));
+        var queue = host.Services.GetRequiredService<InMemoryQueue<Job>>();
+        var processor = new FifoQueueProcessor<Job>();
+        for (var i = 0; i < 2 * Count; i++)
+        {
+            await queue.EnqueueAsync(Item, cancellationToken: cancellationToken);
+        }
+
+        return await MeasureAsync(async () => _ = await queue.NextAsync(processor, CancellationToken.None));
     }
 
     [Test]

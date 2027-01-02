@@ -36,7 +36,8 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
     private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _abort = new();
 
-    private TaskCompletionSource _changed = NewSignal();
+    // Created by the first waiter, so that a change nobody waits for costs nothing.
+    private TaskCompletionSource? _changed;
     protected long _sequence;
     protected int _inFlight;
     protected bool _stopping;
@@ -113,7 +114,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
                     return;
                 }
 
-                changed = _changed.Task;
+                changed = NextChange().Task;
             }
 
             // ponytail: every change wakes all waiting producers; use a semaphore if many producers block.
@@ -264,7 +265,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
                     _delayed.Count > 0
                         ? Cap(_delayed.Min!.DueAt - _timeProvider.GetUtcNow())
                         : Timeout.InfiniteTimeSpan;
-                changed = _changed;
+                changed = NextChange();
             }
 
             await WaitAsync(changed, delay, cancellationToken).ConfigureAwait(false);
@@ -295,7 +296,7 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
                     return;
                 }
 
-                changed = _changed;
+                changed = NextChange();
             }
 
             await WaitAsync(changed, Cap(remaining), cancellationToken).ConfigureAwait(false);
@@ -437,9 +438,13 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
     protected void Signal()
     {
         var changed = _changed;
-        _changed = NewSignal();
-        changed.SetResult();
+        _changed = null;
+        changed?.SetResult();
     }
+
+    // The signal of the next change. Called while the queue is locked, so that no change gets lost.
+    private TaskCompletionSource NextChange() =>
+        _changed ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
     protected internal static void Validate(QueueEnqueueOptions? options)
     {
@@ -470,8 +475,6 @@ internal partial class InMemoryQueue<TItem> : IQueueHandler<TItem>, IHostedServi
         TimeSpan.FromMilliseconds(
             Math.Ceiling(TimeSpan.FromTicks(Math.Clamp(duration.Ticks, 0, MaxTimer.Ticks)).TotalMilliseconds)
         );
-
-    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The processor of the queue of {ItemType} failed.")]
     private static partial void LogWorkerFailed(ILogger logger, Exception exception, Type itemType);
