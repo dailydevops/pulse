@@ -58,6 +58,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="..\..\src\NetEvolve.Pulse.EntityFramework\README.md" Link="EntityFramework.README.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\NetEvolve.Pulse.SQLite\README.md" Link="SQLite.README.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\NetEvolve.Pulse.SQLite\Scripts\001_CreateOutboxTable.sql" Link="SQLite.Outbox.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
