@@ -146,7 +146,14 @@ internal sealed partial class PulseMediator : IMediator
         // Resolve the appropriate handler for the query
         var handler = GetSingleHandler<IQueryHandler<TQuery, TResponse>>();
 
-        return ExecuteAsync(query, handler.HandleAsync, cancellationToken);
+        var interceptors = GetInterceptors<IRequestInterceptor<TQuery, TResponse>>(
+            typeof(TQuery).IsValueType || typeof(TResponse).IsValueType
+        );
+
+        // Without interceptors the handler is called directly, which saves the delegate allocation
+        return interceptors.Length == 0
+            ? handler.HandleAsync(query, cancellationToken)
+            : ExecuteAsync(query, handler.HandleAsync, interceptors, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -169,7 +176,14 @@ internal sealed partial class PulseMediator : IMediator
         // Resolve the appropriate handler for the streaming query
         var handler = GetSingleHandler<IStreamQueryHandler<TQuery, TResponse>>();
 
-        return ExecuteStreamAsync(query, handler.HandleAsync, cancellationToken);
+        var interceptors = GetInterceptors<IStreamQueryInterceptor<TQuery, TResponse>>(
+            typeof(TQuery).IsValueType || typeof(TResponse).IsValueType
+        );
+
+        // Without interceptors the handler is called directly, which saves the delegate allocation
+        return interceptors.Length == 0
+            ? handler.HandleAsync(query, cancellationToken)
+            : ExecuteStreamAsync(query, handler.HandleAsync, interceptors, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -191,7 +205,14 @@ internal sealed partial class PulseMediator : IMediator
         // Resolve the appropriate handler for the command
         var handler = GetSingleHandler<ICommandHandler<TCommand, TResponse>>();
 
-        return ExecuteAsync(command, handler.HandleAsync, cancellationToken);
+        var interceptors = GetInterceptors<IRequestInterceptor<TCommand, TResponse>>(
+            typeof(TCommand).IsValueType || typeof(TResponse).IsValueType
+        );
+
+        // Without interceptors the handler is called directly, which saves the delegate allocation
+        return interceptors.Length == 0
+            ? handler.HandleAsync(command, cancellationToken)
+            : ExecuteAsync(command, handler.HandleAsync, interceptors, cancellationToken);
     }
 
     /// <summary>
@@ -289,27 +310,18 @@ internal sealed partial class PulseMediator : IMediator
     /// <typeparam name="TResponse">The type of response produced.</typeparam>
     /// <param name="request">The request to process.</param>
     /// <param name="handler">The final handler to execute after all interceptors.</param>
+    /// <param name="interceptors">The interceptors in registration order; not empty.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A task representing the asynchronous execution of the request through the interceptor pipeline.</returns>
-    private Task<TResponse> ExecuteAsync<TRequest, TResponse>(
+    private static Task<TResponse> ExecuteAsync<TRequest, TResponse>(
         TRequest request,
         Func<TRequest, CancellationToken, Task<TResponse>> handler,
+        IRequestInterceptor<TRequest, TResponse>[] interceptors,
         CancellationToken cancellationToken
     )
         where TRequest : IRequest<TResponse>
     {
         cancellationToken.ThrowIfCancellationRequested();
-
-        // Retrieve all registered request interceptors, keeping registration order
-        var interceptors = GetInterceptors<IRequestInterceptor<TRequest, TResponse>>(
-            typeof(TRequest).IsValueType || typeof(TResponse).IsValueType
-        );
-
-        if (interceptors.Length == 0)
-        {
-            // No interceptors registered, execute handler directly
-            return handler(request, cancellationToken);
-        }
 
         // Build the interceptor chain from innermost (handler) to outermost (first interceptor)
         var next = handler;
@@ -336,27 +348,18 @@ internal sealed partial class PulseMediator : IMediator
     /// <typeparam name="TResponse">The type of each item yielded.</typeparam>
     /// <param name="query">The streaming query to process.</param>
     /// <param name="handler">The final handler to execute after all interceptors.</param>
+    /// <param name="interceptors">The interceptors in registration order; not empty.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>An asynchronous sequence of result items produced by the pipeline.</returns>
-    private IAsyncEnumerable<TResponse> ExecuteStreamAsync<TQuery, TResponse>(
+    private static IAsyncEnumerable<TResponse> ExecuteStreamAsync<TQuery, TResponse>(
         TQuery query,
         Func<TQuery, CancellationToken, IAsyncEnumerable<TResponse>> handler,
+        IStreamQueryInterceptor<TQuery, TResponse>[] interceptors,
         CancellationToken cancellationToken
     )
         where TQuery : IStreamQuery<TResponse>
     {
         cancellationToken.ThrowIfCancellationRequested();
-
-        // Retrieve all registered stream query interceptors, keeping registration order
-        var interceptors = GetInterceptors<IStreamQueryInterceptor<TQuery, TResponse>>(
-            typeof(TQuery).IsValueType || typeof(TResponse).IsValueType
-        );
-
-        if (interceptors.Length == 0)
-        {
-            // No interceptors registered, execute handler directly
-            return handler(query, cancellationToken);
-        }
 
         // Build the interceptor chain from innermost (handler) to outermost (first interceptor)
         var next = handler;
