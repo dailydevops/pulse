@@ -80,7 +80,7 @@ public static class EndpointRouteBuilderExtensions
     [RequiresDynamicCode(
         "Minimal API endpoint mapping can generate code at runtime to bind parameters and write results."
     )]
-    public static IEndpointConventionBuilder MapCommand<TCommand, TResponse>(
+    public static RouteHandlerBuilder MapCommand<TCommand, TResponse>(
         [NotNull] this IEndpointRouteBuilder endpoints,
         [NotNull] string pattern,
         CommandHttpMethod httpMethod = CommandHttpMethod.Post
@@ -177,7 +177,7 @@ public static class EndpointRouteBuilderExtensions
     [RequiresDynamicCode(
         "Minimal API endpoint mapping can generate code at runtime to bind parameters and write results."
     )]
-    public static IEndpointConventionBuilder MapCommand<TCommand>(
+    public static RouteHandlerBuilder MapCommand<TCommand>(
         [NotNull] this IEndpointRouteBuilder endpoints,
         [NotNull] string pattern,
         CommandHttpMethod httpMethod = CommandHttpMethod.Post
@@ -248,7 +248,7 @@ public static class EndpointRouteBuilderExtensions
     [RequiresDynamicCode(
         "Minimal API endpoint mapping can generate code at runtime to bind parameters and write results."
     )]
-    public static IEndpointConventionBuilder MapQuery<TQuery, TResponse>(
+    public static RouteHandlerBuilder MapQuery<TQuery, TResponse>(
         [NotNull] this IEndpointRouteBuilder endpoints,
         [NotNull] string pattern
     )
@@ -300,7 +300,7 @@ public static class EndpointRouteBuilderExtensions
     /// <typeparam name="TResponse">The type of each item yielded by the streaming query.</typeparam>
     /// <param name="endpoints">The <see cref="IEndpointRouteBuilder"/> to add the endpoint to.</param>
     /// <param name="pattern">The route pattern for the endpoint.</param>
-    /// <returns>An <see cref="IEndpointConventionBuilder"/> to further configure the endpoint.</returns>
+    /// <returns>A <see cref="RouteHandlerBuilder"/> to further configure the endpoint.</returns>
     /// <exception cref="ArgumentNullException">
     /// Thrown if <paramref name="endpoints"/> or <paramref name="pattern"/> is <see langword="null"/>.
     /// </exception>
@@ -315,7 +315,7 @@ public static class EndpointRouteBuilderExtensions
     [RequiresDynamicCode(
         "Minimal API endpoint mapping can generate code at runtime to bind parameters and write results."
     )]
-    public static IEndpointConventionBuilder MapStreamQuery<TQuery, TResponse>(
+    public static RouteHandlerBuilder MapStreamQuery<TQuery, TResponse>(
         [NotNull] this IEndpointRouteBuilder endpoints,
         [NotNull] string pattern
     )
