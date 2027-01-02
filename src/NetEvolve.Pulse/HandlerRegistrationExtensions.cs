@@ -57,8 +57,9 @@ public static class HandlerRegistrationExtensions
     /// <returns>The configurator for method chaining.</returns>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="configurator"/> is null.</exception>
     /// <remarks>
-    /// <para><strong>⚠️ IMPORTANT:</strong> Commands must have exactly one handler. Registering multiple handlers
-    /// for the same command type will result in the last registered handler being used.</para>
+    /// <para><strong>⚠️ IMPORTANT:</strong> Commands must have exactly one handler. Dispatching a command with more than one registration
+    /// throws <see cref="InvalidOperationException"/>, also if it is the same handler type twice, for example
+    /// assembly scanning plus an explicit registration.</para>
     /// <para><strong>Void Commands:</strong></para>
     /// This overload is for fire-and-forget commands that perform an action without returning a result.
     /// Use this for commands like <c>DeleteOrderCommand</c>, <c>SendEmailCommand</c>, or <c>LogEventCommand</c>.
@@ -97,8 +98,9 @@ public static class HandlerRegistrationExtensions
     /// <returns>The configurator for method chaining.</returns>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="configurator"/> is null.</exception>
     /// <remarks>
-    /// <para><strong>⚠️ IMPORTANT:</strong> Commands must have exactly one handler. Registering multiple handlers
-    /// for the same command type will result in the last registered handler being used.</para>
+    /// <para><strong>⚠️ IMPORTANT:</strong> Commands must have exactly one handler. Dispatching a command with more than one registration
+    /// throws <see cref="InvalidOperationException"/>, also if it is the same handler type twice, for example
+    /// assembly scanning plus an explicit registration.</para>
     /// <para><strong>AOT Safety:</strong></para>
     /// This method is fully compatible with Native AOT compilation. The <c>DynamicallyAccessedMembers</c> attribute
     /// ensures the handler's public constructors are preserved during trimming.
@@ -143,8 +145,9 @@ public static class HandlerRegistrationExtensions
     /// <returns>The configurator for method chaining.</returns>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="configurator"/> is null.</exception>
     /// <remarks>
-    /// <para><strong>⚠️ IMPORTANT:</strong> Queries must have exactly one handler. Registering multiple handlers
-    /// for the same query type will result in the last registered handler being used.</para>
+    /// <para><strong>⚠️ IMPORTANT:</strong> Queries must have exactly one handler. Dispatching a query with more than one registration
+    /// throws <see cref="InvalidOperationException"/>, also if it is the same handler type twice, for example
+    /// assembly scanning plus an explicit registration.</para>
     /// <para><strong>AOT Safety:</strong></para>
     /// This method is fully compatible with Native AOT compilation. The <c>DynamicallyAccessedMembers</c> attribute
     /// ensures the handler's public constructors are preserved during trimming.
@@ -440,8 +443,9 @@ public static class HandlerRegistrationExtensions
     /// <returns>The configurator for method chaining.</returns>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="configurator"/> is null.</exception>
     /// <remarks>
-    /// <para><strong>⚠️ IMPORTANT:</strong> Streaming queries must have exactly one handler. Registering multiple handlers
-    /// for the same streaming query type will result in the last registered handler being used.</para>
+    /// <para><strong>⚠️ IMPORTANT:</strong> Streaming queries must have exactly one handler. Dispatching a streaming query with more than one registration
+    /// throws <see cref="InvalidOperationException"/>, also if it is the same handler type twice, for example
+    /// assembly scanning plus an explicit registration.</para>
     /// <para><strong>AOT Safety:</strong></para>
     /// This method is fully compatible with Native AOT compilation. The <c>DynamicallyAccessedMembers</c> attribute
     /// ensures the handler's public constructors are preserved during trimming.

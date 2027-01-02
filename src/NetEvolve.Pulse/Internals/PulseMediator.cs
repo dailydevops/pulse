@@ -144,7 +144,7 @@ internal sealed partial class PulseMediator : IMediator
         ArgumentNullException.ThrowIfNull(query);
 
         // Resolve the appropriate handler for the query
-        var handler = _serviceProvider.GetRequiredService<IQueryHandler<TQuery, TResponse>>();
+        var handler = GetSingleHandler<IQueryHandler<TQuery, TResponse>>();
 
         return ExecuteAsync(query, handler.HandleAsync, cancellationToken);
     }
@@ -167,7 +167,7 @@ internal sealed partial class PulseMediator : IMediator
         ArgumentNullException.ThrowIfNull(query);
 
         // Resolve the appropriate handler for the streaming query
-        var handler = _serviceProvider.GetRequiredService<IStreamQueryHandler<TQuery, TResponse>>();
+        var handler = GetSingleHandler<IStreamQueryHandler<TQuery, TResponse>>();
 
         return ExecuteStreamAsync(query, handler.HandleAsync, cancellationToken);
     }
@@ -189,7 +189,7 @@ internal sealed partial class PulseMediator : IMediator
         ArgumentNullException.ThrowIfNull(command);
 
         // Resolve the appropriate handler for the command
-        var handler = _serviceProvider.GetRequiredService<ICommandHandler<TCommand, TResponse>>();
+        var handler = GetSingleHandler<ICommandHandler<TCommand, TResponse>>();
 
         return ExecuteAsync(command, handler.HandleAsync, cancellationToken);
     }
@@ -372,6 +372,33 @@ internal sealed partial class PulseMediator : IMediator
         }
 
         return next(query, cancellationToken);
+    }
+
+    /// <summary>
+    /// Resolves the one handler of a command, query or stream query.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No handler or more than one handler is registered.</exception>
+    private THandler GetSingleHandler<THandler>()
+        where THandler : class
+    {
+        var services = _serviceProvider.GetServices<THandler>();
+        var handlers = services as THandler[] ?? [.. services];
+
+        if (handlers.Length == 0)
+        {
+            // Keeps the exception of the container for a missing handler
+            return _serviceProvider.GetRequiredService<THandler>();
+        }
+
+        // Any second registration counts, also one of the same type (e.g. scanning plus explicit registration)
+        if (handlers.Length > 1)
+        {
+            throw new InvalidOperationException(
+                $"{handlers.Length} handlers are registered for '{typeof(THandler)}': {string.Join(", ", handlers.Select(h => $"'{h.GetType()}'"))}. Register exactly one."
+            );
+        }
+
+        return handlers[0];
     }
 
     /// <summary>
