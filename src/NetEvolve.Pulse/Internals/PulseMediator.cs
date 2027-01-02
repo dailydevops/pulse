@@ -112,10 +112,14 @@ internal sealed partial class PulseMediator : IMediator
 
         // Resolve handlers from the caller's provider so scoped services (e.g. DbContext)
         // are shared with the publishing code and ambient transactions remain effective.
+        // The copy keeps dispatchers and interceptors from mutating an array cached by the container.
         var handlers = _serviceProvider.GetServices<IEventHandler<TEvent>>().ToArray();
 
         // Post handlers without work for this event type count as not registered
-        handlers = Array.FindAll(handlers, static h => h is not IPostEventHandler<TEvent> { IsApplicable: false });
+        if (Array.Exists(handlers, static h => h is IPostEventHandler<TEvent> { IsApplicable: false }))
+        {
+            handlers = Array.FindAll(handlers, static h => h is not IPostEventHandler<TEvent> { IsApplicable: false });
+        }
 
         // If there are no handlers, simply return
         if (handlers.Length == 0)
@@ -123,8 +127,25 @@ internal sealed partial class PulseMediator : IMediator
             return Task.CompletedTask;
         }
 
+        // Resolve dispatcher: keyed by event type first, then global, then default
+        var dispatcher = _serviceProvider.GetKeyedService<IEventDispatcher>(typeof(TEvent)) ?? _eventDispatcher;
+
+        // Retrieve all registered event interceptors, keeping registration order
+        var interceptors = _serviceProvider.GetServices<IEventInterceptor<TEvent>>().ToArray();
+
+        // Fast path: without interceptors, outbox handler and post handlers there is no pipeline to build
+        if (
+            interceptors.Length == 0
+            && Array.TrueForAll(handlers, static h =>
+                h is not (IPostEventHandler<TEvent> or OutboxEventHandler<TEvent>)
+            )
+        )
+        {
+            return dispatcher.DispatchAsync(message, handlers, InvokeHandlerAsync, cancellationToken);
+        }
+
         // Execute handlers through the interceptor pipeline and dispatcher using the caller's services
-        return ExecuteAsync(message, handlers, _serviceProvider, cancellationToken);
+        return ExecutePipelineAsync(message, handlers, dispatcher, interceptors, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -223,21 +244,20 @@ internal sealed partial class PulseMediator : IMediator
     /// <typeparam name="TEvent">The type of event being processed.</typeparam>
     /// <param name="msg">The event to process.</param>
     /// <param name="handlers">The collection of handlers to dispatch the event to.</param>
-    /// <param name="serviceProvider">The scoped service provider for resolving interceptors and dispatchers.</param>
+    /// <param name="dispatcher">The dispatcher resolved for this event type.</param>
+    /// <param name="interceptors">The event interceptors in registration order.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A task representing the asynchronous execution of the event through the interceptor pipeline.</returns>
-    private Task ExecuteAsync<TEvent>(
+    private Task ExecutePipelineAsync<TEvent>(
         TEvent msg,
         IEventHandler<TEvent>[] handlers,
-        IServiceProvider serviceProvider,
+        IEventDispatcher dispatcher,
+        IEventInterceptor<TEvent>[] interceptors,
         CancellationToken cancellationToken
     )
         where TEvent : IEvent
     {
         cancellationToken.ThrowIfCancellationRequested();
-
-        // Resolve dispatcher: keyed by event type first, then global, then default
-        var dispatcher = serviceProvider.GetKeyedService<IEventDispatcher>(typeof(TEvent)) ?? _eventDispatcher;
 
         // The outbox handler writes through the caller's scoped services (e.g. the same DbContext), so it
         // must never run concurrently with other handlers. It runs first and sequentially; only the
@@ -278,14 +298,6 @@ internal sealed partial class PulseMediator : IMediator
         // Build the interceptor chain from innermost (dispatcher) to outermost (first interceptor)
         Func<TEvent, CancellationToken, Task> next =
             postHandlers.Length == 0 ? DispatchRegularAsync : DispatchWithPostHandlersAsync;
-
-        // Retrieve all registered event interceptors, keeping registration order
-        var interceptors = serviceProvider.GetServices<IEventInterceptor<TEvent>>().ToArray();
-        if (interceptors.Length == 0)
-        {
-            // No interceptors registered, execute dispatcher directly
-            return next(msg, cancellationToken);
-        }
 
         // Walk the interceptors from last-registered to first-registered so the first-registered
         // interceptor ends up outermost, without allocating a separate reversed sequence.
