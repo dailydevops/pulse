@@ -107,6 +107,7 @@ internal sealed partial class OutboxProcessorHostedService : BackgroundService
     /// <param name="logger">The logger for diagnostic output.</param>
     /// <param name="timeProvider">The time provider used for retry scheduling and the polling delays.</param>
     /// <param name="telemetryOptions">The telemetry options; <see langword="null"/> keeps the legacy metric units.</param>
+    /// <param name="encryptor">The optional encryptor for payloads at rest.</param>
     public OutboxProcessorHostedService(
         IServiceScopeFactory scopeFactory,
         IMessageTransport transport,
@@ -487,13 +488,8 @@ internal sealed partial class OutboxProcessorHostedService : BackgroundService
     }
 
     /// <summary>
-    /// Computes when a failed message becomes eligible for its next attempt: the exponential backoff
-    /// schedule when <see cref="OutboxProcessorOptions.EnableExponentialBackoff"/> is enabled, otherwise
-    /// one <see cref="OutboxProcessorOptions.PollingInterval"/> after <paramref name="now"/>.
+    /// Records a failed delivery: dead letter after the last attempt, otherwise a scheduled retry.
     /// </summary>
-    /// <param name="now">The time of the failure.</param>
-    /// <param name="retryCount">The number of retries already attempted.</param>
-    /// <returns>The earliest time of the next attempt.</returns>
     private async Task HandleFailureAsync(
         IOutboxRepository repository,
         OutboxMessage message,
@@ -540,6 +536,14 @@ internal sealed partial class OutboxProcessorHostedService : BackgroundService
         }
     }
 
+    /// <summary>
+    /// Computes when a failed message becomes eligible for its next attempt: the exponential backoff
+    /// schedule when <see cref="OutboxProcessorOptions.EnableExponentialBackoff"/> is enabled, otherwise
+    /// one <see cref="OutboxProcessorOptions.PollingInterval"/> after <paramref name="now"/>.
+    /// </summary>
+    /// <param name="now">The time of the failure.</param>
+    /// <param name="retryCount">The number of retries already attempted.</param>
+    /// <returns>The earliest time of the next attempt.</returns>
     private DateTimeOffset ComputeNextRetryAt(DateTimeOffset now, int retryCount) =>
         _options.EnableExponentialBackoff
             ? _options.ComputeNextRetryAt(now, retryCount)
@@ -683,7 +687,6 @@ internal sealed partial class OutboxProcessorHostedService : BackgroundService
         }
     }
 
-    /// <summary>Logs that the outbox processor has started with its configured <paramref name="pollingInterval"/> and <paramref name="batchSize"/>.</summary>
     /// <summary>
     /// Decrypts a batch. A message that cannot be decrypted fails alone and does not block the others.
     /// </summary>
@@ -693,6 +696,8 @@ internal sealed partial class OutboxProcessorHostedService : BackgroundService
         CancellationToken cancellationToken
     )
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         var stored = new List<OutboxMessage>(messages.Length);
         var deliveries = new List<OutboxMessage>(messages.Length);
 
@@ -723,6 +728,7 @@ internal sealed partial class OutboxProcessorHostedService : BackgroundService
         return ([.. stored], [.. deliveries]);
     }
 
+    /// <summary>Logs that the outbox processor has started with its configured <paramref name="pollingInterval"/> and <paramref name="batchSize"/>.</summary>
     [LoggerMessage(
         Level = LogLevel.Information,
         Message = "Outbox processor started. Polling interval: {PollingInterval}, Batch size: {BatchSize}"

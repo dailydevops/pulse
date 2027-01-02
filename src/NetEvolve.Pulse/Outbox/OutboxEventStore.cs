@@ -35,6 +35,7 @@ internal sealed class OutboxEventStore : IEventOutbox
     /// <param name="repository">The repository for storing outbox messages.</param>
     /// <param name="timeProvider">The time provider for timestamps.</param>
     /// <param name="payloadSerializer">The payload serializer for serializing events.</param>
+    /// <param name="encryptor">The optional encryptor for payloads at rest.</param>
     public OutboxEventStore(
         IOutboxRepository repository,
         TimeProvider timeProvider,
