@@ -61,12 +61,9 @@ public class ApplicationDbContext : DbContext, IOutboxDbContext
     {
         base.OnModelCreating(modelBuilder);
 
-        // The factory automatically selects the right configuration for the active provider
-        modelBuilder.ApplyConfiguration(OutboxMessageConfigurationFactory.Create(this));
-
-        // Or with custom options
-        // modelBuilder.ApplyConfiguration(OutboxMessageConfigurationFactory.Create(this,
-        //     Options.Create(new OutboxOptions { Schema = "myschema" })));
+        // Selects the right configuration for the active provider.
+        // Schema and table name come from the registered OutboxOptions.
+        modelBuilder.ApplyPulseConfiguration(this);
     }
 }
 ```
@@ -163,7 +160,7 @@ When you publish through `IMediator.PublishAsync`, the outbox writes through the
 
 ## Multi-Provider Support
 
-`OutboxMessageConfigurationFactory.Create(this)` automatically picks the right column types
+`modelBuilder.ApplyPulseConfiguration(this)` automatically picks the right column types
 and index filter syntax for the active provider. Use it in `OnModelCreating` once and swap
 providers without touching the DbContext:
 
@@ -171,7 +168,7 @@ providers without touching the DbContext:
 protected override void OnModelCreating(ModelBuilder modelBuilder)
 {
     base.OnModelCreating(modelBuilder);
-    modelBuilder.ApplyConfiguration(OutboxMessageConfigurationFactory.Create(this));
+    modelBuilder.ApplyPulseConfiguration(this);
 }
 ```
 
@@ -215,30 +212,14 @@ services.AddDbContext<ApplicationDbContext>(options =>
 
 > [!NOTE]
 > MySQL does not support filtered (partial) indexes. The pending and completed message
-> indexes are created as plain indexes without a `WHERE` clause. The factory handles this
+> indexes are created as plain indexes without a `WHERE` clause. `ApplyPulseConfiguration` handles this
 > automatically — no configuration changes are required.
 
 ### Other Providers
 
-For providers not listed above, derive from `OutboxMessageConfigurationBase` directly
-and return the appropriate filter syntax from `PendingMessagesFilter` and
-`CompletedMessagesFilter` (return `null` for databases without partial-index support):
-
-```csharp
-internal sealed class MyCustomOutboxMessageConfiguration : OutboxMessageConfigurationBase
-{
-    public MyCustomOutboxMessageConfiguration(IOptions<OutboxOptions> options)
-        : base(options) { }
-
-    // Return null if the database does not support filtered indexes
-    protected override string? PendingMessagesFilter => null;
-    protected override string? CompletedMessagesFilter => null;
-}
-
-// In OnModelCreating:
-modelBuilder.ApplyConfiguration(new MyCustomOutboxMessageConfiguration(
-    Options.Create(new OutboxOptions())));
-```
+`ApplyPulseConfiguration` throws a `NotSupportedException` for providers not listed above. Map the
+entity with your own `IEntityTypeConfiguration<OutboxMessage>` instead, using the column names from
+`OutboxMessageSchema.Columns`.
 
 ## Migration Examples
 
