@@ -1,5 +1,6 @@
 namespace NetEvolve.Pulse.Outbox;
 
+using System.Buffers;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -133,7 +134,10 @@ internal sealed class RabbitMqMessageTransport : IMessageTransport, IDisposable
         cancellationToken.ThrowIfCancellationRequested();
 
         var routingKey = ResolveRoutingKey(message);
-        var body = Encoding.UTF8.GetBytes(message.Payload);
+        // Returned only after a successful publish: the client has copied the body by then. After a failure or a
+        // cancellation the buffer is left to the garbage collector.
+        var buffer = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetByteCount(message.Payload));
+        var length = Encoding.UTF8.GetBytes(message.Payload, buffer);
 
         var properties = new BasicProperties
         {
@@ -155,7 +159,7 @@ internal sealed class RabbitMqMessageTransport : IMessageTransport, IDisposable
                 routingKey: routingKey,
                 mandatory: true,
                 basicProperties: properties,
-                body: body,
+                body: buffer.AsMemory(0, length),
                 cancellationToken: cancellationToken
             )
             .ConfigureAwait(false);
@@ -164,6 +168,8 @@ internal sealed class RabbitMqMessageTransport : IMessageTransport, IDisposable
     /// <inheritdoc />
     /// <remarks>
     /// Returns <see langword="false"/> when the transport has been disposed instead of throwing,
+
+        ArrayPool<byte>.Shared.Return(buffer);
     /// because health probes commonly run during shutdown and should report unhealthy rather than fail.
     /// </remarks>
     public Task<bool> IsHealthyAsync(CancellationToken cancellationToken = default)
