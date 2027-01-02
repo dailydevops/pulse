@@ -199,6 +199,22 @@ public sealed class OutboxEventStoreTests
     /// Minimal stub serializer that returns a deterministic non-empty payload for any input.
     /// Used to keep the OutboxEventStore tests free of System.Text.Json options-pattern wiring.
     /// </summary>
+    [Test]
+    public async Task StoreAsync_WithEncryptor_PersistsMarkedCiphertext(CancellationToken cancellationToken)
+    {
+        var repository = new TrackingOutboxRepository();
+        var store = new OutboxEventStore(
+            repository,
+            TimeProvider.System,
+            new StubPayloadSerializer(),
+            new OutboxEncryptionTests.ReverseEncryptor()
+        );
+
+        await store.StoreAsync(new TestEvent(), cancellationToken).ConfigureAwait(false);
+
+        _ = await Assert.That(repository.Added[0].Payload).IsEqualTo("enc:v1:depyt-buts");
+    }
+
     private sealed class StubPayloadSerializer : IPayloadSerializer
     {
         public string Serialize<T>(T value) => "stub";

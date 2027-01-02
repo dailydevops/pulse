@@ -163,4 +163,49 @@ public static class OutboxExtensions
 
         return configurator;
     }
+
+    /// <summary>
+    /// Encrypts outbox payloads at rest with <see cref="AesGcmOutboxMessageEncryptor"/>.
+    /// </summary>
+    /// <param name="configurator">The mediator configurator.</param>
+    /// <param name="configureOptions">Provides the 256-bit key.</param>
+    /// <returns>The configurator for chaining.</returns>
+    /// <exception cref="ArgumentException">The key is not 256 bits long.</exception>
+    /// <remarks>
+    /// Payloads stored before encryption was enabled are still delivered unchanged. The first registered
+    /// <see cref="IOutboxMessageEncryptor"/> wins.
+    /// </remarks>
+    public static IMediatorBuilder AddOutboxEncryption(
+        this IMediatorBuilder configurator,
+        Action<AesGcmEncryptorOptions> configureOptions
+    )
+    {
+        ArgumentNullException.ThrowIfNull(configurator);
+        ArgumentNullException.ThrowIfNull(configureOptions);
+
+        var options = new AesGcmEncryptorOptions();
+        configureOptions(options);
+
+        configurator.Services.TryAddSingleton<IOutboxMessageEncryptor>(new AesGcmOutboxMessageEncryptor(options));
+
+        return configurator;
+    }
+
+    /// <summary>
+    /// Encrypts outbox payloads at rest with a custom <see cref="IOutboxMessageEncryptor"/>.
+    /// </summary>
+    /// <typeparam name="TEncryptor">The encryptor implementation, registered as singleton.</typeparam>
+    /// <param name="configurator">The mediator configurator.</param>
+    /// <returns>The configurator for chaining.</returns>
+    public static IMediatorBuilder AddOutboxEncryption<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEncryptor
+    >(this IMediatorBuilder configurator)
+        where TEncryptor : class, IOutboxMessageEncryptor
+    {
+        ArgumentNullException.ThrowIfNull(configurator);
+
+        configurator.Services.TryAddSingleton<IOutboxMessageEncryptor, TEncryptor>();
+
+        return configurator;
+    }
 }

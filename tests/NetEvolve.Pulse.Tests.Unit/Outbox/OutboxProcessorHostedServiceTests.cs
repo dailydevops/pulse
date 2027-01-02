@@ -2255,6 +2255,93 @@ public sealed class OutboxProcessorHostedServiceTests
             Status = OutboxMessageStatus.Pending,
         };
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ExecuteAsync_WithUndecryptablePayload_FailsOnlyThatMessage(
+        bool batchSending,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var repository = new InMemoryOutboxRepository();
+        var valid = CreateEncryptedMessage("enc:v1:valid");
+        var broken = CreateEncryptedMessage("enc:v1:broken");
+        await repository.AddAsync(valid, cancellationToken).ConfigureAwait(false);
+        await repository.AddAsync(broken, cancellationToken).ConfigureAwait(false);
+
+        using var service = CreateEncryptedService(repository, batchSending);
+
+        using var timeoutCts = CreateSignalTimeout(cancellationToken);
+        await service.StartAsync(cancellationToken).ConfigureAwait(false);
+        await repository.WaitForMarkingsAsync(2, timeoutCts.Token).ConfigureAwait(false);
+        await service.StopAsync(cancellationToken).ConfigureAwait(false);
+
+        _ = await Assert.That(repository.CompletedMessageIds).IsEquivalentTo([valid.Id]);
+        _ = await Assert.That(repository.FailedMessageIds).IsEquivalentTo([broken.Id]);
+    }
+
+    [Test]
+    public async Task ExecuteAsync_WithOnlyUndecryptableBatch_CompletesNothing(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var repository = new InMemoryOutboxRepository();
+        var broken = CreateEncryptedMessage("enc:v1:broken");
+        await repository.AddAsync(broken, cancellationToken).ConfigureAwait(false);
+
+        using var service = CreateEncryptedService(repository, batchSending: true);
+
+        using var timeoutCts = CreateSignalTimeout(cancellationToken);
+        await service.StartAsync(cancellationToken).ConfigureAwait(false);
+        await repository.WaitForMarkingsAsync(1, timeoutCts.Token).ConfigureAwait(false);
+        await service.StopAsync(cancellationToken).ConfigureAwait(false);
+
+        _ = await Assert.That(repository.FailedMessageIds).IsEquivalentTo([broken.Id]);
+        _ = await Assert.That(repository.CompletedMessageIds).IsEmpty();
+    }
+
+    private static OutboxProcessorHostedService CreateEncryptedService(
+        InMemoryOutboxRepository repository,
+        bool batchSending
+    ) =>
+        new(
+            CreateScopeFactory(repository),
+            new InMemoryMessageTransport(),
+            CreateLifetime(),
+            Options.Create(
+                new OutboxProcessorOptions
+                {
+                    EnableBatchSending = batchSending,
+                    PollingInterval = TimeSpan.FromMinutes(1),
+                }
+            ),
+            CreateLogger(),
+            TimeProvider.System,
+            encryptor: new FailingOnBrokenEncryptor()
+        );
+
+    private static OutboxMessage CreateEncryptedMessage(string payload) =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            EventType = typeof(OutboxProcessorHostedServiceTests),
+            Payload = payload,
+            Status = OutboxMessageStatus.Pending,
+        };
+
+    private sealed class FailingOnBrokenEncryptor : IOutboxMessageEncryptor
+    {
+        public ValueTask<string> EncryptAsync(string plaintext, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(plaintext);
+
+        public ValueTask<string> DecryptAsync(string ciphertext, CancellationToken cancellationToken) =>
+            ciphertext == "broken"
+                ? ValueTask.FromException<string>(new InvalidOperationException("broken"))
+                : ValueTask.FromResult(ciphertext);
+    }
+
     private sealed class InMemoryOutboxRepository(TimeProvider? timeProvider = null) : IOutboxRepository, IDisposable
     {
         private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
