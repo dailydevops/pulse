@@ -59,7 +59,7 @@ The scripts are idempotent, and re-running them is the supported upgrade path. P
 The script creates:
 
 - The configured schema (default: `pulse`)
-- The `OutboxMessage` table with two optimized partial indexes
+- The `OutboxMessage` table with three optimized partial indexes
 
 **Core functions:**
 
@@ -220,7 +220,8 @@ public class OrderService
 
 The default schema includes optimized partial indexes for:
 
-- Pending message polling (`Status`, `CreatedAt`) where Status in (0, 3)
+- Claiming pending messages (`CreatedAt`) where Status in (0, 1)
+- Failed message retries (`Status`, `CreatedAt`) where Status in (0, 3)
 - Completed message cleanup (`Status`, `ProcessedAt`) where Status = 2
 
 ### Stored Functions

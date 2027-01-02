@@ -63,6 +63,8 @@ public sealed class SQLiteAdoNetOutboxInitializer : IServiceInitializer
                 ON {quotedTable} ("Status", "CreatedAt") WHERE "Status" IN (0, 3);
             CREATE INDEX IF NOT EXISTS {quotedIdx2}
                 ON {quotedTable} ("Status", "ProcessedAt") WHERE "Status" = 2;
+            CREATE INDEX IF NOT EXISTS "IX_{tableName}_Claim_CreatedAt"
+                ON {quotedTable} ("CreatedAt") WHERE "Status" IN (0, 1);
             """;
 
         var connection = new SqliteConnection(connectionString);

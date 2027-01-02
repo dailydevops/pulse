@@ -36,13 +36,15 @@
 \set pk_name 'PK_' :schema_name '_' :table_name
 \set ix_Status_CreatedAt 'IX_' :schema_name '_' :table_name '_Status_CreatedAt'
 \set ix_Status_ProcessedAt 'IX_' :schema_name '_' :table_name '_Status_ProcessedAt'
+\set ix_Claim_CreatedAt 'IX_' :schema_name '_' :table_name '_Claim_CreatedAt'
 
 -- PostgreSQL truncates identifiers to 63 bytes, so truncated names could collide and
 -- CREATE INDEX IF NOT EXISTS would silently skip an index. Names that do not fit use an MD5 hash
 -- of schema and table instead.
 SELECT CASE WHEN octet_length(:'pk_name') > 63 THEN 'PK_' || md5(:'schema_name' || '.' || :'table_name') ELSE :'pk_name' END AS "pk_name",
        CASE WHEN octet_length(:'ix_Status_CreatedAt') > 63 THEN 'IX_' || md5(:'schema_name' || '.' || :'table_name') || '_Status_CreatedAt' ELSE :'ix_Status_CreatedAt' END AS "ix_Status_CreatedAt",
-       CASE WHEN octet_length(:'ix_Status_ProcessedAt') > 63 THEN 'IX_' || md5(:'schema_name' || '.' || :'table_name') || '_Status_ProcessedAt' ELSE :'ix_Status_ProcessedAt' END AS "ix_Status_ProcessedAt" \gset
+       CASE WHEN octet_length(:'ix_Status_ProcessedAt') > 63 THEN 'IX_' || md5(:'schema_name' || '.' || :'table_name') || '_Status_ProcessedAt' ELSE :'ix_Status_ProcessedAt' END AS "ix_Status_ProcessedAt",
+       CASE WHEN octet_length(:'ix_Claim_CreatedAt') > 63 THEN 'IX_' || md5(:'schema_name' || '.' || :'table_name') || '_Claim_CreatedAt' ELSE :'ix_Claim_CreatedAt' END AS "ix_Claim_CreatedAt" \gset
 
 -- Create schema if it doesn't exist
 CREATE SCHEMA IF NOT EXISTS :"schema_name";
@@ -81,6 +83,11 @@ WHERE i.schemaname = :'schema_name'
 CREATE INDEX IF NOT EXISTS :"ix_Status_CreatedAt"
 ON :"schema_name".:"table_name" ("Status", "CreatedAt")
 WHERE "Status" IN (0, 3);
+
+-- Index for claiming pending messages (Pending and Processing)
+CREATE INDEX IF NOT EXISTS :"ix_Claim_CreatedAt"
+ON :"schema_name".:"table_name" ("CreatedAt")
+WHERE "Status" IN (0, 1);
 
 -- Index for cleanup of completed messages
 CREATE INDEX IF NOT EXISTS :"ix_Status_ProcessedAt"

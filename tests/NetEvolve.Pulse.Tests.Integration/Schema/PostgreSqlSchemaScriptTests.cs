@@ -19,7 +19,7 @@ public sealed class PostgreSqlSchemaScriptTests
     public required PostgreSqlContainerFixture Container { get; init; }
 
     [Test]
-    [Arguments("OutboxMessage.sql", new[] { "_Status_CreatedAt", "_Status_ProcessedAt" }, 15)]
+    [Arguments("OutboxMessage.sql", new[] { "_Status_CreatedAt", "_Status_ProcessedAt", "_Claim_CreatedAt" }, 15)]
     [Arguments("IdempotencyKey.sql", new[] { "_created_at" }, 4)]
     [Arguments("AuditEntry.sql", new[] { "_OccurredAt", "_CommandType" }, 0)]
     [Arguments("CommandDeadLetter.sql", new[] { "_Status", "_OccurredAt" }, 0)]
@@ -90,6 +90,7 @@ public sealed class PostgreSqlSchemaScriptTests
                 $"PK_{schema}_OutboxA",
                 $"IX_{schema}_OutboxA_Status_CreatedAt",
                 $"IX_{schema}_OutboxA_Status_ProcessedAt",
+                $"IX_{schema}_OutboxA_Claim_CreatedAt",
             ]);
         _ = await Assert
             .That(indexesB)
@@ -97,6 +98,7 @@ public sealed class PostgreSqlSchemaScriptTests
                 $"PK_{schema}_OutboxB",
                 $"IX_{schema}_OutboxB_Status_CreatedAt",
                 $"IX_{schema}_OutboxB_Status_ProcessedAt",
+                $"IX_{schema}_OutboxB_Claim_CreatedAt",
             ]);
 
         // The functions are schema-scoped, so the second run rebinds all of them to OutboxB.
@@ -114,7 +116,7 @@ public sealed class PostgreSqlSchemaScriptTests
     }
 
     [Test]
-    [Arguments("OutboxMessage.sql", 3)]
+    [Arguments("OutboxMessage.sql", 4)]
     [Arguments("IdempotencyKey.sql", 2)]
     [Arguments("AuditEntry.sql", 3)]
     [Arguments("CommandDeadLetter.sql", 3)]
@@ -205,6 +207,7 @@ public sealed class PostgreSqlSchemaScriptTests
                 $"PK_{schema}_OutboxMessage",
                 $"IX_{schema}_OutboxMessage_Status_CreatedAt",
                 $"IX_{schema}_OutboxMessage_Status_ProcessedAt",
+                $"IX_{schema}_OutboxMessage_Claim_CreatedAt",
             ]);
     }
 
