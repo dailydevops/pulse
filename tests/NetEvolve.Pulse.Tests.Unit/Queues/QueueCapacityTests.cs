@@ -337,6 +337,40 @@ public sealed class QueueCapacityTests
         _ = await Assert.That(wrapped).IsAssignableTo<InvalidOperationException>();
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Full_WithDropOldest_ForgetsADelayedItemThatWasConsumed(
+        bool sorted,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var host = TestHost.Create(c =>
+            c.AddQueue<Job, Consumer>(o =>
+            {
+                Order(o, sorted);
+                o.Capacity = 2;
+                o.FullMode = QueueFullMode.DropOldest;
+            })
+        );
+        await host.EnqueueDelayedAsync(1, TimeSpan.FromSeconds(10), cancellationToken);
+        host.Time.Advance(TimeSpan.FromSeconds(10));
+        await host.StartAsync(cancellationToken);
+        await host.Recorder.WaitForAsync(1, cancellationToken);
+
+        // A consumed item that were still taken for the oldest one would keep item 2 from being dropped.
+        await host.EnqueueDelayedAsync(2, TimeSpan.FromSeconds(10), cancellationToken);
+        await host.EnqueueDelayedAsync(3, TimeSpan.FromSeconds(10), cancellationToken);
+        await host.EnqueueDelayedAsync(4, TimeSpan.FromSeconds(10), cancellationToken);
+        host.Time.Advance(TimeSpan.FromSeconds(10));
+        await host.Recorder.WaitForAsync(3, cancellationToken);
+        await host.StopAsync(cancellationToken);
+
+        _ = await Assert.That(host.Recorder.Ids).IsEqualTo("1,3,4");
+    }
+
     private static void Order(QueueOptions<Job> options, bool sorted)
     {
         if (sorted)

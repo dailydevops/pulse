@@ -64,6 +64,33 @@ public sealed class QueueAllocationTests
         _ = await Assert.That(bytes).IsLessThanOrEqualTo((48 * 1024) + 64);
     }
 
+    // Every walk over a SortedSet allocates its enumerator stack. Finding the oldest item without any allocation
+    // therefore shows, without any timing, that the delayed items are not scanned.
+    [Test]
+    public async Task DropOldest_does_not_scan_all_delayed_items(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var host = TestHost.Create(c =>
+            c.AddQueue<Job, Consumer>(o =>
+            {
+                o.Capacity = Count;
+                o.FullMode = QueueFullMode.DropOldest;
+            })
+        );
+        var queue = host.Services.GetRequiredService<InMemoryQueue<Job>>();
+        var options = new QueueEnqueueOptions { Delay = TimeSpan.FromDays(1) };
+        for (var i = 0; i < Count; i++)
+        {
+            await queue.EnqueueAsync(Item, options, cancellationToken);
+        }
+
+        var bytes = Measure(() => _ = Accessor<Job>.Oldest(queue));
+        Console.WriteLine($"MEASURE find the oldest of {Count} delayed items: {bytes} B");
+
+        _ = await Assert.That(bytes).IsEqualTo(0);
+    }
+
     [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "Decode")]
     private static extern byte[] Decode(AzureQueueStorageQueueReceiver? receiver, string text);
 
@@ -71,6 +98,9 @@ public sealed class QueueAllocationTests
     {
         [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "TryDeserialize")]
         public static extern bool TryDeserialize(BrokerQueue<T> queue, QueueBrokerMessage message, out T item);
+
+        [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "Oldest")]
+        public static extern QueuedItem<T>? Oldest(InMemoryQueue<T> queue);
     }
 
     private sealed class ConstantSerializer : IPayloadSerializer
