@@ -86,19 +86,37 @@ internal sealed class DistributedCacheQueryInterceptor<TQuery, TResponse> : IQue
     }
 
     /// <inheritdoc />
-    public async Task<TResponse> HandleAsync(
+    public Task<TResponse> HandleAsync(
         TQuery request,
         Func<TQuery, CancellationToken, Task<TResponse>> handler,
         CancellationToken cancellationToken = default
     )
     {
+        // Cancellation takes the async path, which reports it through the returned task.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return HandleCoreAsync(request, handler, cancellationToken);
+        }
+
+        // Requests this interceptor does not act on skip the async state machine.
+        if (request is not ICacheableQuery<TResponse>)
+        {
+            return PassThrough.InvokeAsync(handler, request, cancellationToken);
+        }
+
+        return HandleCoreAsync(request, handler, cancellationToken);
+    }
+
+    private async Task<TResponse> HandleCoreAsync(
+        TQuery request,
+        Func<TQuery, CancellationToken, Task<TResponse>> handler,
+        CancellationToken cancellationToken
+    )
+    {
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Only cacheable queries are eligible
-        if (request is not ICacheableQuery<TResponse> cacheableQuery)
-        {
-            return await handler(request, cancellationToken).ConfigureAwait(false);
-        }
+        // Only cacheable queries get here; all others are passed through by HandleAsync.
+        var cacheableQuery = (ICacheableQuery<TResponse>)request;
 
         // Fall through when IDistributedCache is not registered
         var cache = _serviceProvider.GetService<IDistributedCache>();

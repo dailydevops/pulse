@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Options;
 using NetEvolve.Pulse.Extensibility;
+using NetEvolve.Pulse.Internals;
 
 /// <summary>
 /// Built-in request interceptor that enforces a per-request deadline using a linked
@@ -64,21 +65,39 @@ internal sealed class TimeoutRequestInterceptor<TRequest, TResponse> : IRequestI
     /// Thrown when the handler does not complete within the configured deadline and the original
     /// <see cref="CancellationToken"/> has not been independently cancelled.
     /// </exception>
-    public async Task<TResponse> HandleAsync(
+    public Task<TResponse> HandleAsync(
         TRequest request,
         Func<TRequest, CancellationToken, Task<TResponse>> handler,
         CancellationToken cancellationToken = default
+    )
+    {
+        // Cancellation takes the async path, which reports it through the returned task.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return HandleCoreAsync(request, handler!, cancellationToken);
+        }
+
+        // Requests this interceptor does not act on skip the async state machine.
+        if (handler is not null && request is not ITimeoutRequest)
+        {
+            return PassThrough.InvokeAsync(handler, request, cancellationToken);
+        }
+
+        return HandleCoreAsync(request, handler!, cancellationToken);
+    }
+
+    private async Task<TResponse> HandleCoreAsync(
+        TRequest request,
+        Func<TRequest, CancellationToken, Task<TResponse>> handler,
+        CancellationToken cancellationToken
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         ArgumentNullException.ThrowIfNull(handler);
 
-        // Requests not implementing ITimeoutRequest are always passed through.
-        if (request is not ITimeoutRequest timeoutRequest)
-        {
-            return await handler(request, cancellationToken).ConfigureAwait(false);
-        }
+        // Only requests implementing ITimeoutRequest get here; all others are passed through by HandleAsync.
+        var timeoutRequest = (ITimeoutRequest)request;
 
         // Resolve effective timeout: per-request value first, global fallback second.
         var timeout = timeoutRequest.Timeout ?? _options.Value.GlobalTimeout;

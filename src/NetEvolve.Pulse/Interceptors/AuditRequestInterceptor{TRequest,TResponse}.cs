@@ -10,6 +10,7 @@ using Microsoft.Extensions.Options;
 using NetEvolve.Pulse.Audit;
 using NetEvolve.Pulse.Extensibility;
 using NetEvolve.Pulse.Extensibility.Audit;
+using NetEvolve.Pulse.Internals;
 
 /// <summary>
 /// Request interceptor that records commands, and optionally queries, to an <see cref="IAuditStore"/>
@@ -83,25 +84,36 @@ internal sealed class AuditRequestInterceptor<TRequest, TResponse> : IRequestInt
     }
 
     /// <inheritdoc />
-    public async Task<TResponse> HandleAsync(
+    public Task<TResponse> HandleAsync(
         TRequest request,
         Func<TRequest, CancellationToken, Task<TResponse>> handler,
         CancellationToken cancellationToken = default
     )
     {
+        // Cancellation takes the async path, which reports it through the returned task.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return HandleCoreAsync(request, handler!, cancellationToken);
+        }
+
+        // Requests this interceptor does not act on skip the async state machine.
+        if (handler is not null && IsNotAudited(request))
+        {
+            return PassThrough.InvokeAsync(handler, request, cancellationToken);
+        }
+
+        return HandleCoreAsync(request, handler!, cancellationToken);
+    }
+
+    private async Task<TResponse> HandleCoreAsync(
+        TRequest request,
+        Func<TRequest, CancellationToken, Task<TResponse>> handler,
+        CancellationToken cancellationToken
+    )
+    {
         cancellationToken.ThrowIfCancellationRequested();
 
         ArgumentNullException.ThrowIfNull(handler);
-
-        if (_options.ExcludedCommandTypes.Contains(typeof(TRequest)))
-        {
-            return await handler(request, cancellationToken).ConfigureAwait(false);
-        }
-
-        if (request is IQuery<TResponse> && !_options.AuditQueries)
-        {
-            return await handler(request, cancellationToken).ConfigureAwait(false);
-        }
 
         var store = _serviceProvider.GetService<IAuditStore>();
         if (store is null)
@@ -126,6 +138,10 @@ internal sealed class AuditRequestInterceptor<TRequest, TResponse> : IRequestInt
         await TryRecordAsync(store, request, startTime, AuditResult.Success, null).ConfigureAwait(false);
         return response;
     }
+
+    private bool IsNotAudited(TRequest request) =>
+        _options.ExcludedCommandTypes.Contains(typeof(TRequest))
+        || (request is IQuery<TResponse> && !_options.AuditQueries);
 
     [SuppressMessage(
         "Usage",

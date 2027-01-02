@@ -55,20 +55,38 @@ internal sealed class CacheInvalidationInterceptor<TRequest, TResponse> : IReque
     }
 
     /// <inheritdoc />
-    public async Task<TResponse> HandleAsync(
+    public Task<TResponse> HandleAsync(
         TRequest request,
         Func<TRequest, CancellationToken, Task<TResponse>> handler,
         CancellationToken cancellationToken = default
+    )
+    {
+        // Cancellation takes the async path, which reports it through the returned task.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return HandleCoreAsync(request, handler!, cancellationToken);
+        }
+
+        // Requests this interceptor does not act on skip the async state machine.
+        if (handler is not null && request is not IInvalidatingCommand<TResponse>)
+        {
+            return PassThrough.InvokeAsync(handler, request, cancellationToken);
+        }
+
+        return HandleCoreAsync(request, handler!, cancellationToken);
+    }
+
+    private async Task<TResponse> HandleCoreAsync(
+        TRequest request,
+        Func<TRequest, CancellationToken, Task<TResponse>> handler,
+        CancellationToken cancellationToken
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         ArgumentNullException.ThrowIfNull(handler);
 
-        if (request is not IInvalidatingCommand<TResponse> invalidatingCommand)
-        {
-            return await handler(request, cancellationToken).ConfigureAwait(false);
-        }
+        var invalidatingCommand = (IInvalidatingCommand<TResponse>)request;
 
         var response = await handler(request, cancellationToken).ConfigureAwait(false);
 
