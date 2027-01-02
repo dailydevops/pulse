@@ -136,4 +136,70 @@ public class ParallelEventDispatcherTests
             return Task.CompletedTask;
         }
     }
+
+    [Test]
+    public async Task DispatchAsync_MoreHandlersThanProcessors_StartsAllConcurrently(
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var count = Environment.ProcessorCount + 1;
+        var started = 0;
+        var allStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handlers = Enumerable
+            .Range(0, count)
+            .Select(i => (IEventHandler<TestEvent>)new TestEventHandler(i, []))
+            .ToArray();
+
+        // Every handler waits until all of them run, so a cap on concurrency would never finish
+        await new ParallelEventDispatcher()
+            .DispatchAsync(
+                new TestEvent(),
+                handlers,
+                async (_, _, token) =>
+                {
+                    if (Interlocked.Increment(ref started) == count)
+                    {
+                        _ = allStarted.TrySetResult();
+                    }
+
+                    await allStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), token).ConfigureAwait(false);
+                },
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+
+        _ = await Assert.That(started).IsEqualTo(count);
+    }
+
+    [Test]
+    public async Task DispatchAsync_CanceledWhileHandlersRun_ThrowsAfterAllHandlersFinished(
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var finished = 0;
+        IEventHandler<TestEvent>[] handlers = [new TestEventHandler(1, []), new TestEventHandler(2, [])];
+
+        _ = await Assert
+            .That(() =>
+                new ParallelEventDispatcher().DispatchAsync(
+                    new TestEvent(),
+                    handlers,
+                    async (_, _, _) =>
+                    {
+                        await source.CancelAsync().ConfigureAwait(false);
+                        _ = Interlocked.Increment(ref finished);
+                        throw new InvalidOperationException("failed");
+                    },
+                    source.Token
+                )
+            )
+            .Throws<OperationCanceledException>();
+
+        _ = await Assert.That(finished).IsEqualTo(2);
+    }
 }
