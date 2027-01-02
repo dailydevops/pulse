@@ -448,6 +448,7 @@ public static class AssemblyScanningExtensions
         /// <item><description><see cref="ICommandInterceptor{TCommand, TResponse}"/></description></item>
         /// <item><description><see cref="IQueryInterceptor{TQuery, TResponse}"/></description></item>
         /// <item><description><see cref="IEventInterceptor{TEvent}"/></description></item>
+        /// <item><description><see cref="IStreamQueryInterceptor{TQuery, TResponse}"/></description></item>
         /// </list>
         /// <para><strong>Execution Order:</strong></para>
         /// Interceptors execute in registration order; the first registered interceptor is outermost. Be mindful of registration order.
@@ -506,6 +507,7 @@ public static class AssemblyScanningExtensions
         /// <item><description><see cref="ICommandInterceptor{TCommand, TResponse}"/></description></item>
         /// <item><description><see cref="IQueryInterceptor{TQuery, TResponse}"/></description></item>
         /// <item><description><see cref="IEventInterceptor{TEvent}"/></description></item>
+        /// <item><description><see cref="IStreamQueryInterceptor{TQuery, TResponse}"/></description></item>
         /// </list>
         /// <para><strong>Generic Type Definitions:</strong></para>
         /// Open generic interceptor types (e.g., <c>LoggingInterceptor&lt;,&gt;</c>) are excluded from scanning.
@@ -556,6 +558,7 @@ public static class AssemblyScanningExtensions
         /// <item><description><see cref="ICommandInterceptor{TCommand, TResponse}"/></description></item>
         /// <item><description><see cref="IQueryInterceptor{TQuery, TResponse}"/></description></item>
         /// <item><description><see cref="IEventInterceptor{TEvent}"/></description></item>
+        /// <item><description><see cref="IStreamQueryInterceptor{TQuery, TResponse}"/></description></item>
         /// </list>
         /// </remarks>
         /// <example>
@@ -600,6 +603,7 @@ public static class AssemblyScanningExtensions
         /// <item><description><see cref="ICommandInterceptor{TCommand, TResponse}"/></description></item>
         /// <item><description><see cref="IQueryInterceptor{TQuery, TResponse}"/></description></item>
         /// <item><description><see cref="IEventInterceptor{TEvent}"/></description></item>
+        /// <item><description><see cref="IStreamQueryInterceptor{TQuery, TResponse}"/></description></item>
         /// </list>
         /// </remarks>
         /// <example>
@@ -644,6 +648,7 @@ public static class AssemblyScanningExtensions
         /// <item><description><see cref="ICommandInterceptor{TCommand, TResponse}"/></description></item>
         /// <item><description><see cref="IQueryInterceptor{TQuery, TResponse}"/></description></item>
         /// <item><description><see cref="IEventInterceptor{TEvent}"/></description></item>
+        /// <item><description><see cref="IStreamQueryInterceptor{TQuery, TResponse}"/></description></item>
         /// </list>
         /// </remarks>
         /// <example>
@@ -696,6 +701,7 @@ public static class AssemblyScanningExtensions
         /// <item><description><see cref="ICommandInterceptor{TCommand, TResponse}"/></description></item>
         /// <item><description><see cref="IQueryInterceptor{TQuery, TResponse}"/></description></item>
         /// <item><description><see cref="IEventInterceptor{TEvent}"/></description></item>
+        /// <item><description><see cref="IStreamQueryInterceptor{TQuery, TResponse}"/></description></item>
         /// </list>
         /// </remarks>
         /// <example>
@@ -742,6 +748,7 @@ public static class AssemblyScanningExtensions
                 typeof(ICommandInterceptor<,>),
                 typeof(IQueryInterceptor<,>),
                 typeof(IEventInterceptor<>),
+                typeof(IStreamQueryInterceptor<,>),
             };
 
             // Get all types that are:
