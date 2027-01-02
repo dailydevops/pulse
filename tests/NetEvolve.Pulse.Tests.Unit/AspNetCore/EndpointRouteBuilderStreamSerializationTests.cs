@@ -2,10 +2,14 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
@@ -13,6 +17,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using NetEvolve.Extensions.TUnit;
 using NetEvolve.Pulse.Extensibility;
 using TUnit.Core;
@@ -286,4 +291,39 @@ public sealed class EndpointRouteBuilderStreamSerializationTests
             }
         }
     }
+
+    [Test]
+    public async Task MapStreamQuery_ndjson_does_not_allocate_a_buffer_per_item(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var item = new LargeItem(new string('x', 4096));
+        var write = typeof(NetEvolve.Pulse.EndpointRouteBuilderExtensions)
+            .GetMethod("ExecuteStreamReadNdjson", BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(typeof(LargeItem));
+        var json = new Microsoft.AspNetCore.Http.Json.JsonOptions();
+        json.SerializerOptions.TypeInfoResolver = new DefaultJsonTypeInfoResolver();
+        var options = Options.Create(json);
+
+        long Measure(int count)
+        {
+            var items = Enumerable.Repeat(item, count).ToArray().ToAsyncEnumerable();
+            var func = (Func<Stream, Task>)write.Invoke(null, [items, options, cancellationToken])!;
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var task = func(Stream.Null);
+            var after = GC.GetAllocatedBytesForCurrentThread();
+
+            // Stream.Null completes synchronously, so everything was allocated on this thread.
+            return task.IsCompletedSuccessfully
+                ? after - before
+                : throw new InvalidOperationException("The response was not written synchronously.");
+        }
+
+        _ = Measure(1000);
+        var perItem = (Measure(2000) - Measure(1000)) / 1000;
+
+        _ = await Assert.That(perItem).IsLessThan(1024);
+    }
+
+    private sealed record LargeItem(string Value);
 }

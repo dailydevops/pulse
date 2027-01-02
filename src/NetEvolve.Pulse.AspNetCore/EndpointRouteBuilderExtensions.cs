@@ -610,8 +610,10 @@ public static class EndpointRouteBuilderExtensions
             {
                 await foreach (var item in items.WithCancellation(cancellationToken).ConfigureAwait(false))
                 {
-                    var bytes = PulseStreamJsonOptions.SerializeToUtf8Bytes(item, jsonOptions);
-                    await outputStream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+                    // Serialized into pooled buffers, a byte array per item would be as large as the item itself.
+                    await PulseStreamJsonOptions
+                        .SerializeAsync(outputStream, item, jsonOptions, cancellationToken)
+                        .ConfigureAwait(false);
                     await outputStream.WriteAsync(NdjsonNewLine, cancellationToken).ConfigureAwait(false);
                     await outputStream.FlushAsync(cancellationToken).ConfigureAwait(false);
                 }
