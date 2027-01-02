@@ -2811,6 +2811,60 @@ public sealed class OutboxProcessorHostedServiceTests
         ) => throw new NotSupportedException();
     }
 
+    [Test]
+    public async Task ExecuteAsync_WithBatchSending_AppliesPerEventTypeProcessingTimeout(
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var repository = new InMemoryOutboxRepository();
+        var options = Options.Create(
+            new OutboxProcessorOptions
+            {
+                PollingInterval = TimeSpan.FromMinutes(1),
+                ProcessingTimeout = TimeSpan.FromMinutes(1),
+                EventTypeOverrides =
+                {
+                    [typeof(BatchEvent)] = new OutboxEventTypeOptions
+                    {
+                        EnableBatchSending = true,
+                        ProcessingTimeout = TimeSpan.FromMilliseconds(100),
+                    },
+                },
+            }
+        );
+        using var service = new OutboxProcessorHostedService(
+            CreateScopeFactory(repository),
+            new SlowBatchMessageTransport(TimeSpan.FromSeconds(3)),
+            CreateLifetime(),
+            options,
+            CreateLogger(),
+            TimeProvider.System
+        );
+
+        await repository.AddAsync(CreateMessage(typeof(BatchEvent)), cancellationToken).ConfigureAwait(false);
+
+        await service.StartAsync(cancellationToken).ConfigureAwait(false);
+        using var timeoutCts = CreateSignalTimeout(cancellationToken);
+        await repository.WaitForMarkingsAsync(1, timeoutCts.Token).ConfigureAwait(false);
+        await service.StopAsync(cancellationToken).ConfigureAwait(false);
+
+        // The 100 ms override must cancel the 3 s batch send, so the message fails instead of completing.
+        _ = await Assert.That(repository.FailedMessageIds).Count().IsEqualTo(1);
+    }
+
+    private sealed class SlowBatchMessageTransport(TimeSpan delay) : IMessageTransport
+    {
+        public Task SendAsync(OutboxMessage message, CancellationToken cancellationToken = default) =>
+            Task.Delay(delay, cancellationToken);
+
+        public Task SendBatchAsync(
+            IEnumerable<OutboxMessage> messages,
+            CancellationToken cancellationToken = default
+        ) => Task.Delay(delay, cancellationToken);
+    }
+
     // Test event types used as EventTypeOverrides dictionary keys
     private sealed record TestOutboxEvent : IEvent
     {
