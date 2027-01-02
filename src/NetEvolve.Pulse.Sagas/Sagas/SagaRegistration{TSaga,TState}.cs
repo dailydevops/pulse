@@ -14,9 +14,15 @@ internal sealed class SagaRegistration<TSaga, TState> : SagaRegistration
 
     public override Type StateType => typeof(TState);
 
+    // Asks the container whether a handler is registered, without constructing one. The answer may be too
+    // generous (open generic registration with unsatisfied constraints); ProcessAsync has the final say.
     public override bool Handles<TEvent>(IServiceProvider serviceProvider) =>
         typeof(ISagaHandler<TSaga, TEvent>).IsAssignableFrom(typeof(TSaga))
-        || serviceProvider.GetServices<ISagaHandler<TSaga, TEvent>>().Any();
+        || (
+            serviceProvider.GetService<IServiceProviderIsService>() is { } registrations
+                ? registrations.IsService(typeof(ISagaHandler<TSaga, TEvent>))
+                : serviceProvider.GetServices<ISagaHandler<TSaga, TEvent>>().Any()
+        );
 
     public override async Task ProcessAsync<TEvent>(
         IServiceProvider serviceProvider,
@@ -32,6 +38,13 @@ internal sealed class SagaRegistration<TSaga, TState> : SagaRegistration
             throw new InvalidOperationException(
                 $"Event '{typeof(TEvent).Name}' handled by saga '{typeof(TSaga).Name}' has an empty SagaId."
             );
+        }
+
+        // Resolved once per event, so that a transient handler is constructed only once.
+        var handlers = serviceProvider.GetServices<ISagaHandler<TSaga, TEvent>>().ToArray();
+        if (handlers.Length == 0 && !typeof(ISagaHandler<TSaga, TEvent>).IsAssignableFrom(typeof(TSaga)))
+        {
+            return;
         }
 
         var current = _inFlight.Value;
@@ -63,7 +76,8 @@ internal sealed class SagaRegistration<TSaga, TState> : SagaRegistration
 
         try
         {
-            await InvokeAsync(serviceProvider, sagaId, current.State, message, cancellationToken).ConfigureAwait(false);
+            await InvokeAsync(serviceProvider, handlers, sagaId, current.State, message, cancellationToken)
+                .ConfigureAwait(false);
 
             // A nested level completed the saga meanwhile: saving now would bring it back.
             if (current.Removed)
@@ -91,6 +105,7 @@ internal sealed class SagaRegistration<TSaga, TState> : SagaRegistration
 
     private static async Task InvokeAsync<TEvent>(
         IServiceProvider serviceProvider,
+        ISagaHandler<TSaga, TEvent>[] handlers,
         Guid sagaId,
         TState state,
         TEvent message,
@@ -108,7 +123,7 @@ internal sealed class SagaRegistration<TSaga, TState> : SagaRegistration
             await self.HandleAsync(saga, message, cancellationToken).ConfigureAwait(false);
         }
 
-        foreach (var handler in serviceProvider.GetServices<ISagaHandler<TSaga, TEvent>>())
+        foreach (var handler in handlers)
         {
             // The saga itself has already been invoked above.
             if (handler.GetType() != typeof(TSaga))
