@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using NetEvolve.Pulse.Dispatchers;
 using NetEvolve.Pulse.Extensibility;
 using NetEvolve.Pulse.Outbox;
@@ -66,6 +67,22 @@ internal sealed partial class PulseMediator : IMediator
         _timeProvider = timeProvider;
         _eventDispatcher = eventDispatcher ?? new ParallelEventDispatcher();
     }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="PulseMediator"/> class for containers without logging.
+    /// </summary>
+    /// <param name="serviceProvider">The service provider for dependency resolution.</param>
+    /// <param name="timeProvider">The time provider for timestamp generation.</param>
+    /// <param name="eventDispatcher">
+    /// Optional event dispatcher for custom dispatch strategies. If null, uses <see cref="ParallelEventDispatcher"/>.
+    /// </param>
+    /// <exception cref="ArgumentNullException">Thrown if required parameters are null.</exception>
+    public PulseMediator(
+        IServiceProvider serviceProvider,
+        TimeProvider timeProvider,
+        IEventDispatcher? eventDispatcher = null
+    )
+        : this(NullLogger<PulseMediator>.Instance, serviceProvider, timeProvider, eventDispatcher) { }
 
     /// <inheritdoc />
     /// <remarks>
