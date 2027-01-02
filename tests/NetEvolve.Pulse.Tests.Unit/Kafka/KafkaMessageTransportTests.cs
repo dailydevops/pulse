@@ -1313,4 +1313,28 @@ public sealed class KafkaMessageTransportTests
         public string Id { get; init; } = Guid.NewGuid().ToString();
         public DateTimeOffset? PublishedAt { get; set; }
     }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("cause-1")]
+    public async Task SendAsync_forwards_the_CausationId_if_set(
+        string? causationId,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var producer = new FakeProducer();
+        using var admin = new FakeAdminClient { BrokerCount = 1 };
+        await using var transport = CreateTransport(producer, admin);
+        var message = CreateOutboxMessage();
+        message.CausationId = causationId;
+
+        await transport.SendAsync(message, cancellationToken);
+
+        var header = producer.ProducedMessages.Single().Headers.SingleOrDefault(h => h.Key == "causationId");
+        _ = await Assert
+            .That(header is null ? null : Encoding.UTF8.GetString(header.GetValueBytes()))
+            .IsEqualTo(causationId);
+    }
 }

@@ -35,7 +35,7 @@ internal sealed class RedisStreamsMessageTransport : IMessageTransport, IDisposa
     /// </summary>
     /// <param name="multiplexer">The Redis connection multiplexer.</param>
     /// <param name="options">The transport options.</param>
-    internal RedisStreamsMessageTransport(
+    public RedisStreamsMessageTransport(
         IConnectionMultiplexer multiplexer,
         IOptions<RedisStreamsTransportOptions> options
     )
@@ -58,8 +58,41 @@ internal sealed class RedisStreamsMessageTransport : IMessageTransport, IDisposa
 
         await EnsureConsumerGroupAsync(database, cancellationToken).ConfigureAwait(false);
 
-        var fields = new NameValueEntry[]
+        _ = await database.StreamAddAsync(_options.StreamKey, ToFields(message)).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Sends all <c>XADD</c> commands in enumeration order before awaiting the first reply (pipelining). The batch is
+    /// not atomic: if a command fails, later entries may already have been added and are sent again on a retry.
+    /// </remarks>
+    public async Task SendBatchAsync(IEnumerable<OutboxMessage> messages, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // Built before anything is sent, so that an invalid message does not leave a part of the batch behind.
+        var entries = messages.Select(ToFields).ToArray();
+        if (entries.Length == 0)
         {
+            return;
+        }
+
+        var database = _multiplexer.GetDatabase(_options.Database);
+
+        await EnsureConsumerGroupAsync(database, cancellationToken).ConfigureAwait(false);
+
+        var pending = Array.ConvertAll(entries, fields => database.StreamAddAsync(_options.StreamKey, fields));
+
+        _ = await Task.WhenAll(pending).WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static NameValueEntry[] ToFields(OutboxMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        return
+        [
             new("id", message.Id.ToString()),
             new("eventType", message.EventType.ToOutboxEventTypeName()),
             new("payload", message.Payload),
@@ -67,25 +100,7 @@ internal sealed class RedisStreamsMessageTransport : IMessageTransport, IDisposa
             new("causationId", message.CausationId ?? string.Empty),
             new("retryCount", message.RetryCount.ToString(CultureInfo.InvariantCulture)),
             new("createdAt", message.CreatedAt.ToString("O", CultureInfo.InvariantCulture)),
-        };
-
-        _ = await database.StreamAddAsync(_options.StreamKey, fields).ConfigureAwait(false);
-    }
-
-    /// <inheritdoc />
-    /// <remarks>
-    /// Overridden to iterate <see cref="SendAsync"/> per message sequentially in enumeration
-    /// order; no atomic or pipelined batching is performed.
-    /// </remarks>
-    public async Task SendBatchAsync(IEnumerable<OutboxMessage> messages, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(messages);
-
-        foreach (var message in messages)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            await SendAsync(message, cancellationToken).ConfigureAwait(false);
-        }
+        ];
     }
 
     /// <inheritdoc />

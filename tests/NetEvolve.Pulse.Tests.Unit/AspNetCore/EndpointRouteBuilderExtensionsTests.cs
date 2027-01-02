@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -759,5 +760,18 @@ public sealed class EndpointRouteBuilderExtensionsTests
                 await Task.Delay(10, cancellationToken).ConfigureAwait(false);
             }
         }
+    }
+
+    [Test]
+    public async Task Map_methods_return_RouteHandlerBuilder_as_documented()
+    {
+        var wrong = typeof(NetEvolve.Pulse.EndpointRouteBuilderExtensions)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Where(m => m.Name is "MapCommand" or "MapQuery" or "MapStreamQuery")
+            .Where(m => m.ReturnType != typeof(RouteHandlerBuilder))
+            .Select(m => m.Name)
+            .ToArray();
+
+        _ = await Assert.That(wrong).IsEmpty();
     }
 }

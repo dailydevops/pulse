@@ -450,22 +450,19 @@ public sealed class RabbitMqMessageTransportIntegrationTests(RabbitMqContainerFi
         var services = new ServiceCollection();
         _ = services.AddSingleton(connection);
         _ = services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        _ = services.AddPulse(config => config.UseRabbitMqTransport(o => o.ExchangeName = ExchangeName));
+        _ = services.AddPulse(config => config.AddOutbox().UseRabbitMqTransport(o => o.ExchangeName = ExchangeName));
 
         var provider = services.BuildServiceProvider();
         await using (provider.ConfigureAwait(false))
         {
-            // RabbitMqMessageTransport itself has an internal constructor and cannot be resolved by
-            // the container's default reflection-based activator; verify the surrounding registration
-            // (connection adapter factory + options) that UseRabbitMqTransport is responsible for instead.
             var adapter = provider.GetRequiredService<IRabbitMqConnectionAdapter>();
             _ = await Assert.That(adapter.IsOpen).IsTrue();
 
             var options = provider.GetRequiredService<IOptions<RabbitMqTransportOptions>>();
             _ = await Assert.That(options.Value.ExchangeName).IsEqualTo(ExchangeName);
 
-            var descriptor = services.Single(d => d.ServiceType == typeof(IMessageTransport));
-            _ = await Assert.That(descriptor.ImplementationType).IsEqualTo(typeof(RabbitMqMessageTransport));
+            var transport = provider.GetRequiredService<IMessageTransport>();
+            _ = await Assert.That(transport).IsTypeOf<RabbitMqMessageTransport>();
         }
     }
 

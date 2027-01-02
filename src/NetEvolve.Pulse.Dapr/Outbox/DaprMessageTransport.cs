@@ -1,5 +1,6 @@
-﻿namespace NetEvolve.Pulse.Outbox;
+namespace NetEvolve.Pulse.Outbox;
 
+using System.Buffers;
 using System.Globalization;
 using System.Text;
 using Dapr.Client;
@@ -71,7 +72,9 @@ internal sealed class DaprMessageTransport : IMessageTransport
         ArgumentNullException.ThrowIfNull(message);
 
         var topicName = _topicNameResolver.Resolve(message);
-        var payload = Encoding.UTF8.GetBytes(message.Payload);
+        // Returned only after a successful publish: DaprClient copies the data into the request.
+        var buffer = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetByteCount(message.Payload));
+        var length = Encoding.UTF8.GetBytes(message.Payload, buffer);
         var metadata = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["cloudevent.id"] = message.Id.ToString("D", CultureInfo.InvariantCulture),
@@ -82,12 +85,14 @@ internal sealed class DaprMessageTransport : IMessageTransport
             .PublishByteEventAsync(
                 _options.PubSubName,
                 topicName,
-                payload,
+                buffer.AsMemory(0, length),
                 "application/json",
                 metadata,
                 cancellationToken
             )
             .ConfigureAwait(false);
+
+        ArrayPool<byte>.Shared.Return(buffer);
     }
 
     /// <inheritdoc />

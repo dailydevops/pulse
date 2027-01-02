@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -15,6 +16,7 @@ using NetEvolve.Http.Correlation.AspNetCore;
 using NetEvolve.Http.Correlation.TestGenerator;
 using NetEvolve.Pulse.Extensibility;
 using NetEvolve.Pulse.Interceptors;
+using NetEvolve.Pulse.Tests.Unit.Internals;
 using TUnit.Assertions;
 using TUnit.Assertions.Extensions;
 using TUnit.Core;
@@ -263,5 +265,47 @@ public sealed class HttpCorrelationStreamQueryInterceptorTests
     {
         public string? CausationId { get; set; }
         public string? CorrelationId { get; set; }
+    }
+
+    [Test]
+    public async Task HandleAsync_does_not_wrap_the_stream(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var interceptor = new HttpCorrelationStreamQueryInterceptor<TestStreamQuery, string>(
+            new ServiceCollection().BuildServiceProvider()
+        );
+        var request = new TestStreamQuery { CorrelationId = "set" };
+        var stream = AsyncEnumerable.Empty<string>();
+        Func<TestStreamQuery, CancellationToken, IAsyncEnumerable<string>> handler = (_, _) => stream;
+
+        var bytes = Allocations.PerCall(() => _ = interceptor.HandleAsync(request, handler, cancellationToken));
+
+        _ = await Assert.That(bytes).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task HandleAsync_reports_a_synchronous_exception_of_the_handler_when_enumerated(
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var interceptor = new HttpCorrelationStreamQueryInterceptor<TestStreamQuery, string>(
+            new ServiceCollection().BuildServiceProvider()
+        );
+
+        var stream = interceptor.HandleAsync(
+            new TestStreamQuery(),
+            (_, _) => throw new InvalidOperationException("boom"),
+            cancellationToken
+        );
+
+        _ = await Assert
+            .That(async () =>
+            {
+                await foreach (var _ in stream.ConfigureAwait(false)) { }
+            })
+            .Throws<InvalidOperationException>();
     }
 }

@@ -1,7 +1,10 @@
 namespace NetEvolve.Pulse;
 
 using System.Linq;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using NetEvolve.Pulse.Extensibility;
 using NetEvolve.Pulse.Extensibility.Outbox;
 using NetEvolve.Pulse.Outbox;
@@ -51,7 +54,18 @@ public static class KafkaExtensions
 
         var services = configurator.Services;
 
-        _ = services.AddOptions<KafkaTransportOptions>();
+        _ = services.AddOptions<KafkaTransportOptions>().ValidateOnStart();
+
+        // Registered before configureOptions, so that code wins over configuration.
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IConfigureOptions<KafkaTransportOptions>, KafkaTransportOptionsConfiguration>(
+                static sp => new KafkaTransportOptionsConfiguration(sp.GetService<IConfiguration>())
+            )
+        );
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<KafkaTransportOptions>, KafkaTransportOptionsValidator>()
+        );
+
         if (configureOptions is not null)
         {
             _ = services.Configure(configureOptions);

@@ -1,5 +1,6 @@
 namespace NetEvolve.Pulse.Outbox;
 
+using System.Buffers;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -56,7 +57,7 @@ internal sealed class RabbitMqMessageTransport : IMessageTransport, IDisposable
     /// <param name="channelPool">The RabbitMQ channel pool used to rent channels for publishing.</param>
     /// <param name="topicNameResolver">The topic name resolver for determining routing keys from outbox messages.</param>
     /// <param name="options">The transport options.</param>
-    internal RabbitMqMessageTransport(
+    public RabbitMqMessageTransport(
         IRabbitMqChannelPool channelPool,
         ITopicNameResolver topicNameResolver,
         IOptions<RabbitMqTransportOptions> options
@@ -133,7 +134,10 @@ internal sealed class RabbitMqMessageTransport : IMessageTransport, IDisposable
         cancellationToken.ThrowIfCancellationRequested();
 
         var routingKey = ResolveRoutingKey(message);
-        var body = Encoding.UTF8.GetBytes(message.Payload);
+        // Returned only after a successful publish: the client has copied the body by then. After a failure or a
+        // cancellation the buffer is left to the garbage collector.
+        var buffer = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetByteCount(message.Payload));
+        var length = Encoding.UTF8.GetBytes(message.Payload, buffer);
 
         var properties = new BasicProperties
         {
@@ -149,16 +153,23 @@ internal sealed class RabbitMqMessageTransport : IMessageTransport, IDisposable
             },
         };
 
+        if (!string.IsNullOrWhiteSpace(message.CausationId))
+        {
+            properties.Headers["causationId"] = message.CausationId;
+        }
+
         await channel
             .BasicPublishAsync(
                 exchange: _options.ExchangeName,
                 routingKey: routingKey,
                 mandatory: true,
                 basicProperties: properties,
-                body: body,
+                body: buffer.AsMemory(0, length),
                 cancellationToken: cancellationToken
             )
             .ConfigureAwait(false);
+
+        ArrayPool<byte>.Shared.Return(buffer);
     }
 
     /// <inheritdoc />

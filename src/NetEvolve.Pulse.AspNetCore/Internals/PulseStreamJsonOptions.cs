@@ -1,4 +1,4 @@
-﻿namespace NetEvolve.Pulse.Internals;
+namespace NetEvolve.Pulse.Internals;
 
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -20,14 +20,25 @@ internal static class PulseStreamJsonOptions
     private static readonly ConditionalWeakTable<JsonSerializerOptions, JsonSerializerOptions> DerivedOptions = new();
 
     /// <summary>
-    /// Serializes <paramref name="item"/> to a single-line UTF-8 JSON text.
+    /// Writes <paramref name="item"/> as single-line UTF-8 JSON text to <paramref name="stream"/>.
     /// </summary>
     /// <typeparam name="T">The declared item type.</typeparam>
+    /// <param name="stream">The stream to write to.</param>
     /// <param name="item">The item to serialize.</param>
     /// <param name="jsonOptions">The application's HTTP JSON options.</param>
-    /// <returns>The UTF-8 encoded JSON text, without line breaks.</returns>
-    public static byte[] SerializeToUtf8Bytes<T>(T item, IOptions<HttpJsonOptions> jsonOptions) =>
-        JsonSerializer.SerializeToUtf8Bytes(item, ResolveTypeInfo(item, jsonOptions));
+    /// <param name="cancellationToken">A token to cancel the write.</param>
+    /// <returns>A task representing the asynchronous write.</returns>
+    public static Task SerializeAsync<T>(
+        Stream stream,
+        T item,
+        IOptions<HttpJsonOptions> jsonOptions,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return JsonSerializer.SerializeAsync(stream, item, ResolveTypeInfo(item, jsonOptions), cancellationToken);
+    }
 
     /// <summary>
     /// Serializes <paramref name="item"/> to a single-line JSON text.

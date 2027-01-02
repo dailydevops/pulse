@@ -1,4 +1,4 @@
-﻿namespace NetEvolve.Pulse.Outbox;
+namespace NetEvolve.Pulse.Outbox;
 
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
@@ -277,6 +277,11 @@ public sealed partial class KafkaMessageTransport : IMessageTransport, IAsyncDis
         if (!string.IsNullOrWhiteSpace(message.CorrelationId))
         {
             headers.Add("correlationId", Encoding.UTF8.GetBytes(message.CorrelationId));
+        }
+
+        if (!string.IsNullOrWhiteSpace(message.CausationId))
+        {
+            headers.Add("causationId", Encoding.UTF8.GetBytes(message.CausationId));
         }
 
         return new Message<string, string>

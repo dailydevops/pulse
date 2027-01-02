@@ -1133,4 +1133,31 @@ public sealed class AzureServiceBusMessageTransportTests
             return ValueTask.CompletedTask;
         }
     }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("cause-1")]
+    public async Task SendAsync_forwards_the_CausationId_if_set(
+        string? causationId,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var client = new FakeServiceBusClient();
+        await using var transport = new AzureServiceBusMessageTransport(
+            client,
+            new FakeTopicNameResolver("my-topic"),
+            Options.Create(new AzureServiceBusTransportOptions())
+        );
+        var message = CreateOutboxMessage();
+        message.CausationId = causationId;
+
+        await transport.SendAsync(message, cancellationToken);
+
+        var properties = client.GetSender("my-topic")!.SentMessages[0].ApplicationProperties;
+        _ = await Assert
+            .That(properties.TryGetValue("causationId", out var value) ? value : null)
+            .IsEqualTo(causationId);
+    }
 }

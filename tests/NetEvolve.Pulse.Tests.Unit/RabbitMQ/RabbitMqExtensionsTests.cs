@@ -176,4 +176,18 @@ public sealed class RabbitMqExtensionsTests
         public Task<IRabbitMqChannelAdapter> CreateChannelAsync(CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Not exercised by these tests.");
     }
+
+    [Test]
+    public async Task UseRabbitMqTransport_registers_a_resolvable_transport()
+    {
+        var services = new ServiceCollection();
+        _ = services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        _ = services.AddSingleton(Mock.Of<global::RabbitMQ.Client.IConnection>().Object);
+        _ = services.AddPulse(c => c.AddOutbox().UseRabbitMqTransport(o => o.ExchangeName = "x"));
+        await using var provider = services.BuildServiceProvider();
+
+        var transport = provider.GetRequiredService<IMessageTransport>();
+
+        _ = await Assert.That(transport).IsTypeOf<RabbitMqMessageTransport>();
+    }
 }

@@ -1,5 +1,6 @@
 namespace NetEvolve.Pulse.Tests.Unit.RabbitMQ;
 
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using global::RabbitMQ.Client;
@@ -9,6 +10,7 @@ using NetEvolve.Pulse.Extensibility;
 using NetEvolve.Pulse.Extensibility.Outbox;
 using NetEvolve.Pulse.Internals;
 using NetEvolve.Pulse.Outbox;
+using NetEvolve.Pulse.Tests.Unit.Internals;
 using TUnit.Assertions.Extensions;
 using TUnit.Core;
 
@@ -640,7 +642,7 @@ public sealed class RabbitMqMessageTransportTests
                     RoutingKey = routingKey,
                     Mandatory = mandatory,
                     Properties = ExtractProperties(basicProperties),
-                    Body = body,
+                    Body = body.ToArray(),
                 }
             );
             return PublishBehavior?.Invoke(PublishCallCount - 1) ?? ValueTask.CompletedTask;
@@ -676,5 +678,86 @@ public sealed class RabbitMqMessageTransportTests
         public required bool Mandatory { get; init; }
         public required BasicProperties Properties { get; init; }
         public required ReadOnlyMemory<byte> Body { get; init; }
+    }
+
+    [Test]
+    public async Task SendAsync_does_not_allocate_the_body_per_message(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var channel = new NullChannel();
+        using var transport = new RabbitMqMessageTransport(
+            channel,
+            new FakeTopicNameResolver(),
+            Options.Create(new RabbitMqTransportOptions { ExchangeName = "x" })
+        );
+        var message = CreateOutboxMessage();
+        message.Payload = new string('x', 64 * 1024);
+
+        var bytes = Allocations.PerCall(() => _ = transport.SendAsync(message, cancellationToken));
+
+        _ = await Assert.That(bytes).IsLessThan(8 * 1024);
+        _ = await Assert.That(channel.BodyLength).IsEqualTo(64 * 1024);
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("cause-1")]
+    public async Task SendAsync_forwards_the_CausationId_if_set(
+        string? causationId,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var channel = new NullChannel();
+        using var transport = new RabbitMqMessageTransport(
+            channel,
+            new FakeTopicNameResolver(),
+            Options.Create(new RabbitMqTransportOptions { ExchangeName = "x" })
+        );
+        var message = CreateOutboxMessage();
+        message.CausationId = causationId;
+
+        await transport.SendAsync(message, cancellationToken);
+
+        _ = await Assert
+            .That(channel.Headers!.TryGetValue("causationId", out var value) ? value : null)
+            .IsEqualTo(causationId);
+    }
+
+    // Keeps no reference to the body, which is only valid during the publish.
+    private sealed class NullChannel : IRabbitMqChannelPool, IRabbitMqChannelAdapter
+    {
+        public IDictionary<string, object?>? Headers { get; private set; }
+
+        public int BodyLength { get; private set; }
+
+        public bool IsOpen => true;
+
+        public ValueTask<IRabbitMqChannelAdapter> RentAsync(CancellationToken cancellationToken) => new(this);
+
+        public void Return(IRabbitMqChannelAdapter channel) { }
+
+        public Task<bool> IsHealthyAsync(CancellationToken cancellationToken) => Task.FromResult(true);
+
+        public ValueTask BasicPublishAsync<TProperties>(
+            string exchange,
+            string routingKey,
+            bool mandatory,
+            TProperties basicProperties,
+            ReadOnlyMemory<byte> body,
+            CancellationToken cancellationToken = default
+        )
+            where TProperties : IReadOnlyBasicProperties, IAmqpHeader
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            Headers = basicProperties.Headers;
+            BodyLength = body.Length;
+            return ValueTask.CompletedTask;
+        }
+
+        public void Dispose() { }
     }
 }

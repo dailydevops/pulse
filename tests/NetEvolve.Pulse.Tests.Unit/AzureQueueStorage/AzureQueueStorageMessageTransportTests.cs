@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -643,4 +644,52 @@ public sealed class AzureQueueStorageMessageTransportTests
         public override void Write(Utf8JsonWriter writer, DateTimeOffset value, JsonSerializerOptions options) =>
             writer.WriteNumberValue(value.ToUnixTimeSeconds());
     }
+
+    [Test]
+    public async Task SendAsync_accepts_a_30KB_json_payload(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var queue = new FakeQueueClient();
+        using var transport = CreateTransport(queue);
+
+        await transport.SendAsync(QuoteMessage(7500), cancellationToken);
+
+        _ = await Assert.That(queue.SentMessages).HasCount(1);
+    }
+
+    [Test]
+    [Arguments(false, "\\\"a\\\"")]
+    [Arguments(true, "\\u0022a\\u0022")]
+    public async Task SendAsync_escapes_relaxed_unless_an_encoder_is_configured(
+        bool configureEncoder,
+        string expected,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var queue = new FakeQueueClient();
+        var json = new JsonSerializerOptions { Encoder = configureEncoder ? JavaScriptEncoder.Default : null };
+        using var transport = new AzureQueueStorageMessageTransport(
+            Options.Create(new AzureQueueStorageTransportOptions { ConnectionString = "UseDevelopmentStorage=true" }),
+            queue,
+            Options.Create(json)
+        );
+
+        await transport.SendAsync(QuoteMessage(1), cancellationToken);
+
+        var envelope = Encoding.UTF8.GetString(Convert.FromBase64String(queue.SentMessages[0]));
+        _ = await Assert.That(envelope).Contains(expected);
+    }
+
+    private static OutboxMessage QuoteMessage(int items) =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            EventType = typeof(AzureQueueStorageMessageTransportTests),
+            Payload = "{\"items\":[" + string.Join(',', Enumerable.Repeat("\"a\"", items)) + "]}",
+            CreatedAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
 }

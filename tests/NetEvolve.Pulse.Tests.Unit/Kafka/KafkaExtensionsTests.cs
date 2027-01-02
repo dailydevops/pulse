@@ -1,6 +1,8 @@
 ﻿namespace NetEvolve.Pulse.Tests.Unit.Kafka;
 
 using System;
+using System.Collections.Generic;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using NetEvolve.Extensions.TUnit;
@@ -116,5 +118,85 @@ public sealed class KafkaExtensionsTests
             IEnumerable<OutboxMessage> messages,
             CancellationToken cancellationToken = default
         ) => Task.CompletedTask;
+    }
+
+    [Test]
+    public async Task Options_are_bound_from_configuration(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var options = Bind(new() { ["Pulse:Transports:Kafka:DefaultPartitionCount"] = "6" }, configure: null);
+
+        _ = await Assert.That(options.DefaultPartitionCount).IsEqualTo(6);
+    }
+
+    [Test]
+    public async Task Options_configured_in_code_win_over_configuration(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var options = Bind(new() { ["Pulse:Transports:Kafka:DefaultPartitionCount"] = "6" }, o =>
+            o.DefaultPartitionCount = 3
+        );
+
+        _ = await Assert.That(options.DefaultPartitionCount).IsEqualTo(3);
+    }
+
+    [Test]
+    [Arguments(true, "DefaultPartitionCount", "0", false)]
+    [Arguments(true, "DefaultPartitionCount", "-2", false)]
+    [Arguments(true, "DefaultPartitionCount", "-1", true)]
+    [Arguments(true, "DefaultReplicationFactor", "0", false)]
+    [Arguments(true, "DefaultReplicationFactor", "-1", true)]
+    [Arguments(true, "MessageRetention", "-00:00:01", false)]
+    [Arguments(true, "MessageRetention", "-00:00:00.001", true)]
+    [Arguments(true, "MessageRetention", "1.00:00:00", true)]
+    [Arguments(false, "DefaultPartitionCount", "0", true)]
+    public async Task Options_are_validated_when_topics_are_created(
+        bool autoCreateTopics,
+        string key,
+        string value,
+        bool valid
+    )
+    {
+        var values = new Dictionary<string, string?>
+        {
+            ["Pulse:Transports:Kafka:AutoCreateTopics"] = autoCreateTopics ? "true" : "false",
+            ["Pulse:Transports:Kafka:" + key] = value,
+        };
+
+        if (valid)
+        {
+            _ = await Assert.That(() => Bind(values, configure: null)).ThrowsNothing();
+        }
+        else
+        {
+            _ = await Assert.That(() => Bind(values, configure: null)).Throws<OptionsValidationException>();
+        }
+    }
+
+    [Test]
+    public async Task Options_resolve_without_configuration()
+    {
+        var services = new ServiceCollection();
+        _ = services.AddPulse(c => c.UseKafkaTransport());
+        await using var provider = services.BuildServiceProvider();
+
+        var options = provider.GetRequiredService<IOptions<KafkaTransportOptions>>().Value;
+
+        _ = await Assert.That(options.DefaultPartitionCount).IsEqualTo(1);
+    }
+
+    private static KafkaTransportOptions Bind(
+        Dictionary<string, string?> values,
+        Action<KafkaTransportOptions>? configure
+    )
+    {
+        var services = new ServiceCollection();
+        _ = services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(values).Build());
+        _ = services.AddPulse(c => c.UseKafkaTransport(configure));
+        using var provider = services.BuildServiceProvider();
+
+        return provider.GetRequiredService<IOptions<KafkaTransportOptions>>().Value;
     }
 }

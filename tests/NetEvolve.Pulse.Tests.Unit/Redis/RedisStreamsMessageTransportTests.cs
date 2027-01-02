@@ -4,6 +4,7 @@ using System;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Options;
 using NetEvolve.Extensions.TUnit;
@@ -37,6 +38,8 @@ public sealed class RedisStreamsMessageTransportTests
         public List<StreamCreateConsumerGroupCall> StreamCreateConsumerGroupCalls { get; } = new();
         public bool ThrowBusyGroupOnCreateConsumerGroup { get; set; }
 
+        public TaskCompletionSource<RedisValue>? Reply { get; set; }
+
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
             if (targetMethod is null)
@@ -52,7 +55,7 @@ public sealed class RedisStreamsMessageTransportTests
                     if (args is { Length: >= 2 } && args[0] is RedisKey key && args[1] is NameValueEntry[] fields)
                     {
                         StreamAddCalls.Add(new StreamAddCall(key, fields));
-                        return Task.FromResult(RedisValue.Null);
+                        return Reply?.Task ?? Task.FromResult(RedisValue.Null);
                     }
                     throw new NotSupportedException($"Unexpected StreamAddAsync overload: {targetMethod}");
                 }
@@ -308,5 +311,76 @@ public sealed class RedisStreamsMessageTransportTests
 
         _ = await Assert.That(exception).IsNotNull();
         _ = await Assert.That(exception.ParamName).IsEqualTo("options");
+    }
+
+    [Test]
+    public async Task SendBatchAsync_pipelines_the_stream_entries(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var (mux, _, capture) = BuildFakes();
+        capture.Reply = new TaskCompletionSource<RedisValue>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var transport = new RedisStreamsMessageTransport(mux, Options.Create(new RedisStreamsTransportOptions()));
+
+        var batch = transport.SendBatchAsync(
+            [CreateOutboxMessage(), CreateOutboxMessage(), CreateOutboxMessage()],
+            cancellationToken
+        );
+        var issuedBeforeFirstReply = capture.StreamAddCalls.Count;
+        capture.Reply.SetResult(RedisValue.Null);
+        await batch;
+
+        _ = await Assert.That(issuedBeforeFirstReply).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task SendBatchAsync_with_a_null_message_sends_nothing(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var (mux, _, capture) = BuildFakes();
+        using var transport = new RedisStreamsMessageTransport(mux, Options.Create(new RedisStreamsTransportOptions()));
+
+        _ = await Assert
+            .That(() => transport.SendBatchAsync([CreateOutboxMessage(), null!], cancellationToken))
+            .Throws<ArgumentNullException>();
+        _ = await Assert.That(capture.StreamAddCalls).IsEmpty();
+    }
+
+    [Test]
+    public async Task SendBatchAsync_without_messages_does_not_touch_Redis(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var (mux, _, capture) = BuildFakes();
+        using var transport = new RedisStreamsMessageTransport(mux, Options.Create(new RedisStreamsTransportOptions()));
+
+        await transport.SendBatchAsync([], cancellationToken);
+
+        _ = await Assert.That(capture.StreamCreateConsumerGroupCalls).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(null, "")]
+    [Arguments("id-1", "id-1")]
+    public async Task SendAsync_writes_the_identifiers_or_an_empty_value(
+        string? identifier,
+        string expected,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var (mux, _, capture) = BuildFakes();
+        using var transport = new RedisStreamsMessageTransport(mux, Options.Create(new RedisStreamsTransportOptions()));
+        var message = CreateOutboxMessage();
+        message.CorrelationId = identifier;
+        message.CausationId = identifier;
+
+        await transport.SendAsync(message, cancellationToken);
+
+        var fields = capture.StreamAddCalls[0].Fields.ToDictionary(f => f.Name.ToString(), f => f.Value.ToString());
+        _ = await Assert.That(fields["correlationId"]).IsEqualTo(expected);
+        _ = await Assert.That(fields["causationId"]).IsEqualTo(expected);
     }
 }

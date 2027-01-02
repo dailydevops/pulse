@@ -117,4 +117,18 @@ public sealed class RedisStreamsMediatorBuilderExtensionsTests
             CancellationToken cancellationToken = default
         ) => Task.CompletedTask;
     }
+
+    [Test]
+    public async Task UseRedisStreamsTransport_registers_a_resolvable_transport()
+    {
+        var services = new ServiceCollection();
+        _ = services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        _ = services.AddSingleton(Mock.Of<StackExchange.Redis.IConnectionMultiplexer>().Object);
+        _ = services.AddPulse(c => c.AddOutbox().UseRedisStreamsTransport());
+        await using var provider = services.BuildServiceProvider();
+
+        var transport = provider.GetRequiredService<IMessageTransport>();
+
+        _ = await Assert.That(transport).IsTypeOf<RedisStreamsMessageTransport>();
+    }
 }

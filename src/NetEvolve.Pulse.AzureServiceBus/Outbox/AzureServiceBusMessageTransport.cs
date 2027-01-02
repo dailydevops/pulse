@@ -1,4 +1,4 @@
-﻿namespace NetEvolve.Pulse.Outbox;
+namespace NetEvolve.Pulse.Outbox;
 
 using System.Collections.Concurrent;
 using System.Globalization;
@@ -231,6 +231,11 @@ public sealed class AzureServiceBusMessageTransport : IMessageTransport, IAsyncD
         serviceBusMessage.ApplicationProperties["createdAt"] = message.CreatedAt;
         serviceBusMessage.ApplicationProperties["updatedAt"] = message.UpdatedAt;
         serviceBusMessage.ApplicationProperties["retryCount"] = message.RetryCount;
+
+        if (!string.IsNullOrWhiteSpace(message.CausationId))
+        {
+            serviceBusMessage.ApplicationProperties["causationId"] = message.CausationId;
+        }
 
         if (message.ProcessedAt is not null)
         {
