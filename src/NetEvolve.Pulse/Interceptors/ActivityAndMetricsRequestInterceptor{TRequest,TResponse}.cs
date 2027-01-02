@@ -21,6 +21,11 @@ internal sealed class ActivityAndMetricsRequestInterceptor<TRequest, TResponse>
     /// <summary>
     /// Counter <c>pulse.requests.total</c>, tagged by type.
     /// </summary>
+    // Activity names depend on the request type only, so they are built once
+    private static readonly (string Type, string Activity) _command = ("Command", $"Command.{typeof(TRequest).Name}");
+    private static readonly (string Type, string Activity) _query = ("Query", $"Query.{typeof(TRequest).Name}");
+    private static readonly (string Type, string Activity) _request = ("Request", $"Request.{typeof(TRequest).Name}");
+
     private readonly Counter<long> _requestCounter;
 
     /// <summary>
@@ -99,7 +104,7 @@ internal sealed class ActivityAndMetricsRequestInterceptor<TRequest, TResponse>
         cancellationToken.ThrowIfCancellationRequested();
 
         // Determine request categorization (Command/Query/Request)
-        var requestType = GetRequestType(request);
+        var (requestType, activityName) = GetRequestNames(request);
         var requestName = typeof(TRequest).Name;
         var responseType = typeof(TResponse).Name;
 
@@ -112,7 +117,7 @@ internal sealed class ActivityAndMetricsRequestInterceptor<TRequest, TResponse>
         };
 
         using var activity = Defaults.ActivitySource.StartActivity(
-            $"{requestType}.{requestName}",
+            activityName,
             ActivityKind.Internal,
             parentId: null,
             tags: tags
@@ -141,9 +146,11 @@ internal sealed class ActivityAndMetricsRequestInterceptor<TRequest, TResponse>
                 .SetTag(Success, value: true);
 
             // Record successful execution duration
+            var successTags = tags;
+            successTags.Add(Success, true);
             _requestDurationHistogram.Record(
                 TelemetryUnits.ToDuration(endTime - startTime, _useSemanticConventionUnits),
-                [.. tags, new(Success, true)]
+                successTags
             );
 
             return response;
@@ -165,10 +172,16 @@ internal sealed class ActivityAndMetricsRequestInterceptor<TRequest, TResponse>
                 .SetTag(Success, value: false);
 
             // Increment error counters and record failed execution duration
-            _errorsCounter.Add(1, [.. tags, new(ErrorType, errorType)]);
+            var errorTags = tags;
+            errorTags.Add(ErrorType, errorType);
+            _errorsCounter.Add(1, errorTags);
+
+            var failureTags = tags;
+            failureTags.Add(Success, false);
+            failureTags.Add(ErrorType, errorType);
             _requestDurationHistogram.Record(
                 TelemetryUnits.ToDuration(errorTime - startTime, _useSemanticConventionUnits),
-                [.. tags, new(Success, false), new(ErrorType, errorType)]
+                failureTags
             );
 
             throw;
@@ -181,11 +194,11 @@ internal sealed class ActivityAndMetricsRequestInterceptor<TRequest, TResponse>
     /// </summary>
     /// <param name="request">The request to categorize.</param>
     /// <returns>A string indicating "Command", "Query", or "Request".</returns>
-    private static string GetRequestType(TRequest request) =>
+    private static (string Type, string Activity) GetRequestNames(TRequest request) =>
         request switch
         {
-            ICommand<TResponse> => "Command",
-            IQuery<TResponse> => "Query",
-            _ => "Request",
+            ICommand<TResponse> => _command,
+            IQuery<TResponse> => _query,
+            _ => _request,
         };
 }
