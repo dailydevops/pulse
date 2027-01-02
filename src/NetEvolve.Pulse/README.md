@@ -159,13 +159,10 @@ services.AddPulse(config => config.AddQueryCaching(options =>
 {
     // Choose between absolute (default) and sliding expiration
     options.ExpirationMode = CacheExpirationMode.Sliding;
-
-    // Supply custom JsonSerializerOptions for cache serialization
-    options.JsonSerializerOptions = new JsonSerializerOptions
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-    };
 }));
+
+// Cached responses are serialized by the IPayloadSerializer, which uses JsonSerializerOptions
+services.Configure<JsonSerializerOptions>(options => options.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
 
 // 3. Implement ICacheableQuery<TResponse> on the queries you want cached
 public record GetProductQuery(Guid Id) : ICacheableQuery<ProductDto>

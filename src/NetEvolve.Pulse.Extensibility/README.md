@@ -187,7 +187,7 @@ public record GetCustomerByIdQuery(Guid CustomerId)
 public record CustomerDetailsDto(Guid Id, string Name, string Email);
 ```
 
-To activate caching, register an `IDistributedCache` implementation and call `AddQueryCaching()` during Pulse setup (requires `NetEvolve.Pulse`). Use `QueryCachingOptions` to configure serialization and expiration behavior:
+To activate caching, register an `IDistributedCache` implementation and call `AddQueryCaching()` during Pulse setup (requires `NetEvolve.Pulse`). Use `QueryCachingOptions` to configure expiration behavior:
 
 ```csharp
 services.AddDistributedMemoryCache();
@@ -198,20 +198,16 @@ services.AddPulse(config => config.AddQueryCaching(options =>
 
     // Fallback expiry for queries that return null from ICacheableQuery<TResponse>.Expiry
     options.DefaultExpiry = TimeSpan.FromMinutes(10);
-
-    // Custom JSON serializer options
-    options.JsonSerializerOptions = new JsonSerializerOptions
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-    };
 }));
+
+// Cached responses are serialized by the IPayloadSerializer, which uses JsonSerializerOptions
+services.Configure<JsonSerializerOptions>(options => options.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
 ```
 
 `QueryCachingOptions` properties:
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
-| `JsonSerializerOptions` | `JsonSerializerOptions` | `JsonSerializerOptions.Default` | Options used for cache serialization and deserialization |
 | `ExpirationMode` | `CacheExpirationMode` | `Absolute` | Whether `Expiry` is treated as absolute or sliding expiration |
 | `DefaultExpiry` | `TimeSpan?` | `null` | Fallback expiry used when `ICacheableQuery<TResponse>.Expiry` returns `null` |
 
