@@ -1,7 +1,8 @@
-﻿namespace NetEvolve.Pulse.Interceptors;
+namespace NetEvolve.Pulse.Interceptors;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentValidation;
@@ -46,16 +47,42 @@ internal sealed class FluentValidationRequestInterceptor<TRequest, TResponse> : 
     }
 
     /// <inheritdoc />
-    public async Task<TResponse> HandleAsync(
+    public Task<TResponse> HandleAsync(
         TRequest request,
         Func<TRequest, CancellationToken, Task<TResponse>> handler,
         CancellationToken cancellationToken = default
     )
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        ArgumentNullException.ThrowIfNull(handler);
+        // Not async: without validators the task of the handler is passed through without a wrapper.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<TResponse>(cancellationToken);
+        }
 
-        var validators = _serviceProvider.GetServices<IValidator<TRequest>>();
+        try
+        {
+            ArgumentNullException.ThrowIfNull(handler);
+
+            var validators = _serviceProvider.GetServices<IValidator<TRequest>>();
+
+            return validators.Any()
+                ? ValidateAsync(validators, request, handler, cancellationToken)
+                : handler(request, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return FaultedAsync(ex);
+        }
+    }
+
+    private static async Task<TResponse> ValidateAsync(
+        IEnumerable<IValidator<TRequest>> validators,
+        TRequest request,
+        Func<TRequest, CancellationToken, Task<TResponse>> handler,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
 
         List<ValidationFailure>? failures = null;
 
@@ -75,4 +102,8 @@ internal sealed class FluentValidationRequestInterceptor<TRequest, TResponse> : 
 
         return await handler(request, cancellationToken).ConfigureAwait(false);
     }
+
+    // Reports a synchronous exception through the task; a canceled operation yields a canceled task.
+    private static async Task<TResponse> FaultedAsync(Exception exception) =>
+        await Task.FromException<TResponse>(exception).ConfigureAwait(false);
 }

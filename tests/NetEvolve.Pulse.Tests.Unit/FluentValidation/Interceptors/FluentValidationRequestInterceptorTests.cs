@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using NetEvolve.Extensions.TUnit;
 using NetEvolve.Pulse.Extensibility;
 using NetEvolve.Pulse.Interceptors;
+using NetEvolve.Pulse.Tests.Unit.Internals;
 using TUnit.Assertions;
 using TUnit.Assertions.Extensions;
 using TUnit.Core;
@@ -16,6 +17,8 @@ using TUnit.Core;
 [TestGroup("FluentValidation")]
 public sealed class FluentValidationRequestInterceptorTests
 {
+    private static readonly Task<string> Done = Task.FromResult("ok");
+
     [Test]
     public async Task HandleAsync_NullHandler_ThrowsArgumentNullException(CancellationToken cancellationToken)
     {
@@ -252,5 +255,56 @@ public sealed class FluentValidationRequestInterceptorTests
         )]
         public AnotherInvalidValidator() =>
             RuleFor(x => x.Value).Must(_ => false).WithMessage("AnotherInvalid: another validation failed.");
+    }
+
+    [Test]
+    public async Task HandleAsync_allocates_nothing_when_there_is_nothing_to_do(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var interceptor = new FluentValidationRequestInterceptor<TestCommand, string>(
+            new ServiceCollection().BuildServiceProvider()
+        );
+        var request = new TestCommand("x");
+        Func<TestCommand, CancellationToken, Task<string>> handler = (_, _) => Done;
+
+        var bytes = Allocations.PerCall(() => _ = interceptor.HandleAsync(request, handler, cancellationToken));
+
+        _ = await Assert.That(bytes).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task HandleAsync_reports_a_synchronous_exception_through_the_task(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var interceptor = new FluentValidationRequestInterceptor<TestCommand, string>(
+            new ServiceCollection().BuildServiceProvider()
+        );
+
+        var task = interceptor.HandleAsync(
+            new TestCommand("x"),
+            (_, _) => throw new InvalidOperationException("boom"),
+            cancellationToken
+        );
+
+        _ = await Assert.That(task.IsFaulted).IsTrue();
+        _ = await Assert.That(task.Exception!.InnerException).IsTypeOf<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task HandleAsync_with_a_canceled_token_returns_a_canceled_task()
+    {
+        var interceptor = new FluentValidationRequestInterceptor<TestCommand, string>(
+            new ServiceCollection().BuildServiceProvider()
+        );
+
+        var task = interceptor.HandleAsync(
+            new TestCommand("x"),
+            (_, _) => Task.FromResult("ok"),
+            new CancellationToken(canceled: true)
+        );
+
+        _ = await Assert.That(task.IsCanceled).IsTrue();
     }
 }

@@ -2,8 +2,8 @@ namespace NetEvolve.Pulse.Interceptors;
 
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using NetEvolve.Http.Correlation.Abstractions;
 using NetEvolve.Pulse.Extensibility;
@@ -72,22 +72,20 @@ internal sealed class HttpCorrelationStreamQueryInterceptor<TQuery, TResponse>
             }
         }
 
-        return IterateAsync(request, handler, cancellationToken);
+        // The stream of the handler is passed through, there is nothing to do per item.
+        try
+        {
+            return handler(request, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Reported by the enumeration, as an exception of the stream.
+            return FaultedAsync(ex);
+        }
     }
 
-    private static async IAsyncEnumerable<TResponse> IterateAsync(
-        TQuery request,
-        Func<TQuery, CancellationToken, IAsyncEnumerable<TResponse>> handler,
-        [EnumeratorCancellation] CancellationToken cancellationToken
-    )
+    private static async IAsyncEnumerable<TResponse> FaultedAsync(Exception exception)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        await foreach (
-            var item in handler(request, cancellationToken).WithCancellation(cancellationToken).ConfigureAwait(false)
-        )
-        {
-            yield return item;
-        }
+        yield return await Task.FromException<TResponse>(exception).ConfigureAwait(false);
     }
 }

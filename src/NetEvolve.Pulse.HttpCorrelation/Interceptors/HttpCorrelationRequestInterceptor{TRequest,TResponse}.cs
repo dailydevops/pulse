@@ -52,26 +52,40 @@ internal sealed class HttpCorrelationRequestInterceptor<TRequest, TResponse> : I
     /// <param name="handler">The delegate representing the next step in the interceptor chain.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the response.</returns>
-    public async Task<TResponse> HandleAsync(
+    public Task<TResponse> HandleAsync(
         TRequest request,
         Func<TRequest, CancellationToken, Task<TResponse>> handler,
         CancellationToken cancellationToken = default
     )
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        ArgumentNullException.ThrowIfNull(handler);
-
-        if (!string.IsNullOrEmpty(request.CorrelationId))
+        // Not async: there is nothing to do after the handler, so its task is passed through without a wrapper.
+        if (cancellationToken.IsCancellationRequested)
         {
-            return await handler(request, cancellationToken).ConfigureAwait(false);
+            return Task.FromCanceled<TResponse>(cancellationToken);
         }
 
-        var correlationId = _serviceProvider.GetService<IHttpCorrelationAccessor>()?.CorrelationId;
-        if (!string.IsNullOrEmpty(correlationId))
+        try
         {
-            request.CorrelationId = correlationId;
-        }
+            ArgumentNullException.ThrowIfNull(handler);
 
-        return await handler(request, cancellationToken).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(request.CorrelationId))
+            {
+                var correlationId = _serviceProvider.GetService<IHttpCorrelationAccessor>()?.CorrelationId;
+                if (!string.IsNullOrEmpty(correlationId))
+                {
+                    request.CorrelationId = correlationId;
+                }
+            }
+
+            return handler(request, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return FaultedAsync(ex);
+        }
     }
+
+    // Reports a synchronous exception through the task; a canceled operation yields a canceled task.
+    private static async Task<TResponse> FaultedAsync(Exception exception) =>
+        await Task.FromException<TResponse>(exception).ConfigureAwait(false);
 }
