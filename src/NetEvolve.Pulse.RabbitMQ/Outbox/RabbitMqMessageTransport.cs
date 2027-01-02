@@ -153,6 +153,11 @@ internal sealed class RabbitMqMessageTransport : IMessageTransport, IDisposable
             },
         };
 
+        if (!string.IsNullOrWhiteSpace(message.CausationId))
+        {
+            properties.Headers["causationId"] = message.CausationId;
+        }
+
         await channel
             .BasicPublishAsync(
                 exchange: _options.ExchangeName,
@@ -163,13 +168,13 @@ internal sealed class RabbitMqMessageTransport : IMessageTransport, IDisposable
                 cancellationToken: cancellationToken
             )
             .ConfigureAwait(false);
+
+        ArrayPool<byte>.Shared.Return(buffer);
     }
 
     /// <inheritdoc />
     /// <remarks>
     /// Returns <see langword="false"/> when the transport has been disposed instead of throwing,
-
-        ArrayPool<byte>.Shared.Return(buffer);
     /// because health probes commonly run during shutdown and should report unhealthy rather than fail.
     /// </remarks>
     public Task<bool> IsHealthyAsync(CancellationToken cancellationToken = default)

@@ -700,6 +700,32 @@ public sealed class RabbitMqMessageTransportTests
         _ = await Assert.That(channel.BodyLength).IsEqualTo(64 * 1024);
     }
 
+    [Test]
+    [Arguments(null)]
+    [Arguments("cause-1")]
+    public async Task SendAsync_forwards_the_CausationId_if_set(
+        string? causationId,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var channel = new NullChannel();
+        using var transport = new RabbitMqMessageTransport(
+            channel,
+            new FakeTopicNameResolver(),
+            Options.Create(new RabbitMqTransportOptions { ExchangeName = "x" })
+        );
+        var message = CreateOutboxMessage();
+        message.CausationId = causationId;
+
+        await transport.SendAsync(message, cancellationToken);
+
+        _ = await Assert
+            .That(channel.Headers!.TryGetValue("causationId", out var value) ? value : null)
+            .IsEqualTo(causationId);
+    }
+
     // Keeps no reference to the body, which is only valid during the publish.
     private sealed class NullChannel : IRabbitMqChannelPool, IRabbitMqChannelAdapter
     {
