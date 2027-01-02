@@ -95,6 +95,26 @@ On managed clusters with pre-provisioned topics, turn auto-creation off:
 services.AddPulse(config => config.AddOutbox().UseKafkaTransport(options => options.AutoCreateTopics = false));
 ```
 
+## Configuration
+
+The options are also bound from the `Pulse:Transports:Kafka` configuration section. Values set in code through the `configureOptions` action override values from configuration.
+
+```json
+{
+  "Pulse": {
+    "Transports": {
+      "Kafka": {
+        "DefaultPartitionCount": 6,
+        "DefaultReplicationFactor": 3,
+        "MessageRetention": "7.00:00:00"
+      }
+    }
+  }
+}
+```
+
+With `AutoCreateTopics`, the host fails at startup if `DefaultPartitionCount` or `DefaultReplicationFactor` is neither positive nor `-1` (broker default), or if `MessageRetention` is negative other than `-1` millisecond (keep forever).
+
 ## Notes
 
 - `IProducer<string, string>` and `IAdminClient` must be registered by the caller.
