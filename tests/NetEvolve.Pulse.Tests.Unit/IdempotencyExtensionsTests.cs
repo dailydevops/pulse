@@ -2,6 +2,7 @@
 
 using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using NetEvolve.Extensions.TUnit;
@@ -91,5 +92,39 @@ public sealed class IdempotencyExtensionsTests
         public string? CausationId { get; set; }
         public string? CorrelationId { get; set; }
         public string IdempotencyKey { get; init; } = "test-key";
+    }
+
+    // The XML documentation of AddIdempotency: without a repository an idempotent command must not run.
+    [Test]
+    public async Task AddIdempotency_WithoutRepository_Throws(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var services = new ServiceCollection();
+        _ = services.AddPulse(c => c.AddIdempotency());
+        _ = services.AddScoped<ICommandHandler<KeyedCommand, string>, KeyedCommandHandler>();
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
+
+        _ = await Assert
+            .That(() => mediator.SendAsync<KeyedCommand, string>(new KeyedCommand(), cancellationToken))
+            .Throws<InvalidOperationException>();
+    }
+
+    private sealed class KeyedCommand : IIdempotentCommand<string>
+    {
+        public string? CausationId { get; set; }
+        public string? CorrelationId { get; set; }
+        public string IdempotencyKey => "key";
+    }
+
+    private sealed class KeyedCommandHandler : ICommandHandler<KeyedCommand, string>
+    {
+        public Task<string> HandleAsync(KeyedCommand command, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult("done");
+        }
     }
 }

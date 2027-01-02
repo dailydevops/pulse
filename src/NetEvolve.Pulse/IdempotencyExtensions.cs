@@ -21,9 +21,10 @@ using NetEvolve.Pulse.Interceptors;
 /// an <see cref="IdempotencyConflictException"/> is thrown. Otherwise the handler executes; because
 /// the key is reserved before execution, concurrent duplicate submissions are rejected while the
 /// handler is still running, and a failed execution keeps its key reserved.
-/// <para><strong>Optional Dependency:</strong></para>
-/// If <see cref="IIdempotencyStore"/> is not registered in the DI container, the interceptor
-/// passes through without any store interaction and without error.
+/// <para><strong>Required Dependency:</strong></para>
+/// <see cref="AddIdempotency"/> registers an <see cref="IIdempotencyStore"/> that needs an
+/// <see cref="IIdempotencyKeyRepository"/>. Without a repository, sending an idempotent command throws
+/// <see cref="InvalidOperationException"/>; it does not run unprotected.
 /// <para><strong>Idempotency:</strong></para>
 /// Calling <see cref="AddIdempotency"/> multiple times is safe — the interceptor is registered
 /// via <c>TryAddEnumerable</c> and will not be duplicated.
@@ -41,8 +42,8 @@ public static class IdempotencyExtensions
     /// <para><strong>Required:</strong></para>
     /// An <see cref="IIdempotencyKeyRepository"/> implementation MUST be registered separately
     /// in the DI container for the store to function.
-    /// Without a repository, <see cref="IIdempotencyStore"/> cannot be resolved and the interceptor
-    /// acts as a no-op pass-through.
+    /// Without a repository, <see cref="IIdempotencyStore"/> cannot be resolved and sending an
+    /// <see cref="IIdempotentCommand{TResponse}"/> throws <see cref="InvalidOperationException"/>.
     /// </remarks>
     /// <example>
     /// <code>
