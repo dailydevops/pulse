@@ -1,6 +1,7 @@
 ﻿namespace NetEvolve.Pulse.Tests.Integration.Outbox;
 
 using System.Reflection;
+using System.Security.Cryptography;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using NetEvolve.Extensions.TUnit;
@@ -2257,6 +2258,84 @@ public abstract class OutboxTestsBase(IServiceFixture databaseServiceFixture, IS
     /// and a page whose offset (<c>page * pageSize</c>) does not fit into <see cref="int"/>.
     /// </summary>
     private static readonly (int PageSize, int Page)[] InvalidPaging = [(0, 0), (-1, 0), (10, -1), (2, int.MaxValue)];
+
+    [Test]
+    public async Task Should_Store_Ciphertext_When_Encryption_Enabled(CancellationToken cancellationToken) =>
+        await RunAndVerify(
+                async (services, token) =>
+                {
+                    var mediator = services.GetRequiredService<IMediator>();
+                    await PublishEventsAsync(mediator, 1, x => new TestEvent { Id = "Secret" }, token)
+                        .ConfigureAwait(false);
+
+                    var outbox = services.GetRequiredService<IOutboxRepository>();
+                    var stored = (await outbox.GetPendingAsync(50, token).ConfigureAwait(false)).Single().Payload;
+
+                    _ = await Assert.That(stored.StartsWith("enc:v1:", StringComparison.Ordinal)).IsTrue();
+                    _ = await Assert.That(stored.Contains("Secret", StringComparison.Ordinal)).IsFalse();
+                },
+                cancellationToken,
+                configureServices: services =>
+                    AddEncryption(services)
+                        .Configure<OutboxProcessorOptions>(options => options.DisableProcessing = true)
+            )
+            .ConfigureAwait(false);
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Should_Deliver_Plaintext_When_Encryption_Enabled(
+        bool batchSending,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var transport = new CapturingTransport();
+
+        await RunAndVerify(
+                async (services, token) =>
+                {
+                    var mediator = services.GetRequiredService<IMediator>();
+                    await PublishEventsAsync(mediator, 1, x => new TestEvent { Id = "Secret" }, token)
+                        .ConfigureAwait(false);
+
+                    var delivered = await transport.Delivered.Task.WaitAsync(token).ConfigureAwait(false);
+
+                    _ = await Assert.That(delivered.Contains("Secret", StringComparison.Ordinal)).IsTrue();
+                },
+                cancellationToken,
+                configureServices: services =>
+                    AddEncryption(services)
+                        .AddSingleton<IMessageTransport>(transport)
+                        .Configure<OutboxProcessorOptions>(options =>
+                        {
+                            options.EnableBatchSending = batchSending;
+                            options.PollingInterval = TimeSpan.FromMilliseconds(100);
+                        }),
+                tableName: $"{nameof(Should_Deliver_Plaintext_When_Encryption_Enabled)}_{batchSending}"
+            )
+            .ConfigureAwait(false);
+    }
+
+    private static IServiceCollection AddEncryption(IServiceCollection services) =>
+        services.AddSingleton<IOutboxMessageEncryptor>(
+            new AesGcmOutboxMessageEncryptor(new AesGcmEncryptorOptions { Key = RandomNumberGenerator.GetBytes(32) })
+        );
+
+    private sealed class CapturingTransport : IMessageTransport
+    {
+        public TaskCompletionSource<string> Delivered { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task SendAsync(OutboxMessage message, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            _ = Delivered.TrySetResult(message.Payload);
+            return Task.CompletedTask;
+        }
+    }
 
     private sealed class TestEvent : IEvent
     {

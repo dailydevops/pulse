@@ -26,16 +26,21 @@ internal sealed class OutboxEventStore : IEventOutbox
     /// <summary>The payload serializer used to serialize events to JSON.</summary>
     private readonly IPayloadSerializer _payloadSerializer;
 
+    /// <summary>The optional encryptor for payloads at rest.</summary>
+    private readonly IOutboxMessageEncryptor? _encryptor;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="OutboxEventStore"/> class.
     /// </summary>
     /// <param name="repository">The repository for storing outbox messages.</param>
     /// <param name="timeProvider">The time provider for timestamps.</param>
     /// <param name="payloadSerializer">The payload serializer for serializing events.</param>
+    /// <param name="encryptor">The optional encryptor for payloads at rest.</param>
     public OutboxEventStore(
         IOutboxRepository repository,
         TimeProvider timeProvider,
-        IPayloadSerializer payloadSerializer
+        IPayloadSerializer payloadSerializer,
+        IOutboxMessageEncryptor? encryptor = null
     )
     {
         ArgumentNullException.ThrowIfNull(repository);
@@ -45,6 +50,7 @@ internal sealed class OutboxEventStore : IEventOutbox
         _repository = repository;
         _timeProvider = timeProvider;
         _payloadSerializer = payloadSerializer;
+        _encryptor = encryptor;
     }
 
     /// <inheritdoc />
@@ -91,6 +97,23 @@ internal sealed class OutboxEventStore : IEventOutbox
             Status = OutboxMessageStatus.Pending,
         };
 
-        return _repository.AddAsync(outboxMessage, cancellationToken);
+        return _encryptor is null
+            ? _repository.AddAsync(outboxMessage, cancellationToken)
+            : EncryptAndAddAsync(_encryptor, outboxMessage, cancellationToken);
+    }
+
+    private async Task EncryptAndAddAsync(
+        IOutboxMessageEncryptor encryptor,
+        OutboxMessage message,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        message.Payload = await OutboxPayloadProtection
+            .ProtectAsync(encryptor, message.Payload, cancellationToken)
+            .ConfigureAwait(false);
+
+        await _repository.AddAsync(message, cancellationToken).ConfigureAwait(false);
     }
 }

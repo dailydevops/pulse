@@ -327,6 +327,31 @@ services.AddPulse(config => config
 
 To make every event sequential instead, use `UseDefaultEventDispatcher<SequentialEventDispatcher>()`.
 
+### Outbox Payload Encryption
+
+Payloads can be encrypted at rest. The transport receives plaintext.
+
+```csharp
+services.AddPulse(config => config
+    .AddOutbox()
+    .AddOutboxEncryption(options => options.SetKey(configuration["Outbox:EncryptionKey"]!)));
+
+// or with your own key management
+services.AddPulse(config => config
+    .AddOutbox()
+    .AddOutboxEncryption<KeyVaultOutboxEncryptor>());
+```
+
+- The built-in encryptor uses AES-256-GCM. Load the key from a secret store.
+- Stored values start with `enc:v1:`. Payloads without this marker are delivered unchanged, so encryption can be
+  enabled without downtime. Anyone with write access to the outbox table can therefore still insert plaintext messages.
+- Every application instance that processes the outbox needs the encryptor. Without it, delivery of an encrypted
+  message fails.
+- Management APIs return the stored value. To read a payload, remove the `enc:v1:` marker and call
+  `IOutboxMessageEncryptor.DecryptAsync`.
+- Only `OutboxMessage.Payload` is encrypted. Event type, correlation and causation identifiers are not.
+- Key rotation is not supported. Drain the outbox before you change the key.
+
 ### In-Process Queues
 
 A queue accepts items through `IQueueHandler<TItem>` and hands them to your `IQueueConsumer<TItem>`. Queues are separate from events: `PublishAsync` never enqueues, and `EnqueueAsync` never calls an event handler.

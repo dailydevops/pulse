@@ -86,6 +86,9 @@ internal sealed partial class OutboxProcessorHostedService : BackgroundService
     /// <summary>Cached count of pending outbox messages, refreshed each polling cycle.</summary>
     private long _pendingCount;
 
+    /// <summary>The optional encryptor for payloads at rest.</summary>
+    private readonly IOutboxMessageEncryptor? _encryptor;
+
     /// <summary>
     /// Instance-scoped meter hosting the <c>pulse.outbox.*</c> counters, the duration histogram and the
     /// <c>pulse.outbox.pending</c> observable gauge. The gauge callback captures this service instance, so the
@@ -104,6 +107,7 @@ internal sealed partial class OutboxProcessorHostedService : BackgroundService
     /// <param name="logger">The logger for diagnostic output.</param>
     /// <param name="timeProvider">The time provider used for retry scheduling and the polling delays.</param>
     /// <param name="telemetryOptions">The telemetry options; <see langword="null"/> keeps the legacy metric units.</param>
+    /// <param name="encryptor">The optional encryptor for payloads at rest.</param>
     public OutboxProcessorHostedService(
         IServiceScopeFactory scopeFactory,
         IMessageTransport transport,
@@ -111,7 +115,8 @@ internal sealed partial class OutboxProcessorHostedService : BackgroundService
         IOptions<OutboxProcessorOptions> options,
         ILogger<OutboxProcessorHostedService> logger,
         TimeProvider timeProvider,
-        IOptions<ActivityAndMetricsOptions>? telemetryOptions = null
+        IOptions<ActivityAndMetricsOptions>? telemetryOptions = null,
+        IOutboxMessageEncryptor? encryptor = null
     )
     {
         ArgumentNullException.ThrowIfNull(scopeFactory);
@@ -127,6 +132,7 @@ internal sealed partial class OutboxProcessorHostedService : BackgroundService
         _options = options.Value;
         _logger = logger;
         _timeProvider = timeProvider;
+        _encryptor = encryptor;
 
         _useSemanticConventionUnits = telemetryOptions?.Value.UseSemanticConventionUnits ?? false;
         var messageUnit = _useSemanticConventionUnits ? "{message}" : "messages";
@@ -443,7 +449,6 @@ internal sealed partial class OutboxProcessorHostedService : BackgroundService
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var maxRetryCount = _options.GetEffectiveMaxRetryCount(message.EventType);
         var processingTimeout = _options.GetEffectiveProcessingTimeout(message.EventType);
 
         try
@@ -451,7 +456,10 @@ internal sealed partial class OutboxProcessorHostedService : BackgroundService
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(processingTimeout);
 
-            await _transport.SendAsync(message, timeoutCts.Token).ConfigureAwait(false);
+            var delivery = await OutboxPayloadProtection
+                .UnprotectAsync(_encryptor, message, timeoutCts.Token)
+                .ConfigureAwait(false);
+            await _transport.SendAsync(delivery, timeoutCts.Token).ConfigureAwait(false);
             await repository.MarkAsCompletedAsync(message.Id, cancellationToken).ConfigureAwait(false);
 
             LogMessageProcessed(_logger, message.Id, message.EventType.Name);
@@ -473,41 +481,58 @@ internal sealed partial class OutboxProcessorHostedService : BackgroundService
         }
         catch (Exception ex)
         {
-            LogMessageProcessingFailed(_logger, ex, message.Id, message.RetryCount + 1, maxRetryCount);
-
-            if (message.RetryCount + 1 >= maxRetryCount)
-            {
-                await repository.MarkAsDeadLetterAsync(message.Id, ex.Message, cancellationToken).ConfigureAwait(false);
-                LogMessageMovedToDeadLetter(_logger, message.Id, maxRetryCount);
-
-                try
-                {
-                    _deadLetterCounter.Add(1);
-                }
-                catch (Exception metricEx)
-                {
-                    LogMetricRecordingWarning(_logger, metricEx);
-                }
-            }
-            else
-            {
-                var nextRetryAt = ComputeNextRetryAt(_timeProvider.GetUtcNow(), message.RetryCount);
-
-                await repository
-                    .MarkAsFailedAsync(message.Id, ex.Message, nextRetryAt, cancellationToken)
-                    .ConfigureAwait(false);
-
-                try
-                {
-                    _failedCounter.Add(1);
-                }
-                catch (Exception metricEx)
-                {
-                    LogMetricRecordingWarning(_logger, metricEx);
-                }
-            }
+            await HandleFailureAsync(repository, message, ex, cancellationToken).ConfigureAwait(false);
 
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Records a failed delivery: dead letter after the last attempt, otherwise a scheduled retry.
+    /// </summary>
+    private async Task HandleFailureAsync(
+        IOutboxRepository repository,
+        OutboxMessage message,
+        Exception ex,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var maxRetryCount = _options.GetEffectiveMaxRetryCount(message.EventType);
+
+        LogMessageProcessingFailed(_logger, ex, message.Id, message.RetryCount + 1, maxRetryCount);
+
+        if (message.RetryCount + 1 >= maxRetryCount)
+        {
+            await repository.MarkAsDeadLetterAsync(message.Id, ex.Message, cancellationToken).ConfigureAwait(false);
+            LogMessageMovedToDeadLetter(_logger, message.Id, maxRetryCount);
+
+            try
+            {
+                _deadLetterCounter.Add(1);
+            }
+            catch (Exception metricEx)
+            {
+                LogMetricRecordingWarning(_logger, metricEx);
+            }
+        }
+        else
+        {
+            var nextRetryAt = ComputeNextRetryAt(_timeProvider.GetUtcNow(), message.RetryCount);
+
+            await repository
+                .MarkAsFailedAsync(message.Id, ex.Message, nextRetryAt, cancellationToken)
+                .ConfigureAwait(false);
+
+            try
+            {
+                _failedCounter.Add(1);
+            }
+            catch (Exception metricEx)
+            {
+                LogMetricRecordingWarning(_logger, metricEx);
+            }
         }
     }
 
@@ -558,12 +583,21 @@ internal sealed partial class OutboxProcessorHostedService : BackgroundService
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        OutboxMessage[] deliveries;
+        (messages, deliveries) = await UnprotectBatchAsync(repository, messages, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (messages.Length == 0)
+        {
+            return 0;
+        }
+
         try
         {
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(_options.ProcessingTimeout);
 
-            await _transport.SendBatchAsync(messages, timeoutCts.Token).ConfigureAwait(false);
+            await _transport.SendBatchAsync(deliveries, timeoutCts.Token).ConfigureAwait(false);
 
             // Mark all as completed in a single batch operation
             var ids = messages.Select(static m => m.Id).ToArray();
@@ -651,6 +685,47 @@ internal sealed partial class OutboxProcessorHostedService : BackgroundService
 
             return 0;
         }
+    }
+
+    /// <summary>
+    /// Decrypts a batch. A message that cannot be decrypted fails alone and does not block the others.
+    /// </summary>
+    private async Task<(OutboxMessage[] Stored, OutboxMessage[] Deliveries)> UnprotectBatchAsync(
+        IOutboxRepository repository,
+        OutboxMessage[] messages,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var stored = new List<OutboxMessage>(messages.Length);
+        var deliveries = new List<OutboxMessage>(messages.Length);
+
+        foreach (var message in messages)
+        {
+            try
+            {
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeoutCts.CancelAfter(_options.GetEffectiveProcessingTimeout(message.EventType));
+
+                deliveries.Add(
+                    await OutboxPayloadProtection
+                        .UnprotectAsync(_encryptor, message, timeoutCts.Token)
+                        .ConfigureAwait(false)
+                );
+                stored.Add(message);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                await HandleFailureAsync(repository, message, ex, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return ([.. stored], [.. deliveries]);
     }
 
     /// <summary>Logs that the outbox processor has started with its configured <paramref name="pollingInterval"/> and <paramref name="batchSize"/>.</summary>
