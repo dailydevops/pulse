@@ -1,6 +1,5 @@
 namespace NetEvolve.Pulse.Configurations;
 
-using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.Extensions.Options;
@@ -35,10 +34,10 @@ internal sealed class SqliteIdempotencyKeyConfiguration : IdempotencyKeyConfigur
         // The model keeps MaxLength 500, so migrations created by earlier releases stay in sync;
         // the store and the repository enforce IdempotencyKeySchema.MaxLengths.IdempotencyKey.
         _ = builder.Property(k => k.Key).HasColumnType("TEXT").HasMaxLength(500);
-        // DateTimeOffset stored as INTEGER (UTC ticks) for correct ordering in SQLite.
+        // Same TEXT format as the ADO.NET provider, so both can work on one table.
         _ = builder
             .Property(k => k.CreatedAt)
-            .HasColumnType("INTEGER")
-            .HasConversion(v => v.UtcTicks, v => new DateTimeOffset(v, TimeSpan.Zero));
+            .HasColumnType("TEXT")
+            .HasConversion(SqliteValueConverters.RoundTripTimestamp);
     }
 }

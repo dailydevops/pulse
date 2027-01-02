@@ -56,4 +56,7 @@
   <ItemGroup>
     <AssemblyAttribute Include="NetEvolve.Extensions.TUnit.UnitTestAttribute" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\src\NetEvolve.Pulse.EntityFramework\README.md" Link="EntityFramework.README.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

@@ -69,38 +69,16 @@ internal sealed class SqliteOutboxMessageConfiguration : OutboxMessageConfigurat
         // SQLite has five storage classes: NULL, INTEGER, REAL, TEXT, BLOB.
         // Being explicit for every column prevents silent storage-class drift
         // on provider upgrades (e.g. Guid stored as BLOB instead of TEXT).
-        _ = builder.Property(m => m.Id).HasColumnType("TEXT");
+        _ = builder.Property(m => m.Id).HasColumnType("TEXT").HasConversion(SqliteValueConverters.Identifier);
         _ = builder.Property(m => m.EventType).HasColumnType("TEXT");
         _ = builder.Property(m => m.Payload).HasColumnType("TEXT");
         _ = builder.Property(m => m.CorrelationId).HasColumnType("TEXT");
 
-        // DateTimeOffset columns are stored as INTEGER (UTC ticks) in SQLite.
-        // EF Core SQLite refuses to translate DateTimeOffset comparisons and ORDER BY
-        // when the column is TEXT because ISO-8601 string ordering is incorrect for
-        // values with non-UTC offsets. Storing as long (UTC ticks) allows EF Core to
-        // generate correct INTEGER comparisons and orderings in SQL.
-        _ = builder
-            .Property(m => m.CreatedAt)
-            .HasColumnType("INTEGER")
-            .HasConversion(v => v.UtcTicks, v => new DateTimeOffset(v, TimeSpan.Zero));
-        _ = builder
-            .Property(m => m.UpdatedAt)
-            .HasColumnType("INTEGER")
-            .HasConversion(v => v.UtcTicks, v => new DateTimeOffset(v, TimeSpan.Zero));
-        _ = builder
-            .Property(m => m.ProcessedAt)
-            .HasColumnType("INTEGER")
-            .HasConversion(
-                v => v.HasValue ? (long?)v.Value.UtcTicks : null,
-                v => v.HasValue ? (DateTimeOffset?)new DateTimeOffset(v.Value, TimeSpan.Zero) : null
-            );
-        _ = builder
-            .Property(m => m.NextRetryAt)
-            .HasColumnType("INTEGER")
-            .HasConversion(
-                v => v.HasValue ? (long?)v.Value.UtcTicks : null,
-                v => v.HasValue ? (DateTimeOffset?)new DateTimeOffset(v.Value, TimeSpan.Zero) : null
-            );
+        // Same TEXT format as the ADO.NET provider, so both can work on one table.
+        _ = builder.Property(m => m.CreatedAt).HasColumnType("TEXT").HasConversion(SqliteValueConverters.Timestamp);
+        _ = builder.Property(m => m.UpdatedAt).HasColumnType("TEXT").HasConversion(SqliteValueConverters.Timestamp);
+        _ = builder.Property(m => m.ProcessedAt).HasColumnType("TEXT").HasConversion(SqliteValueConverters.Timestamp);
+        _ = builder.Property(m => m.NextRetryAt).HasColumnType("TEXT").HasConversion(SqliteValueConverters.Timestamp);
 
         _ = builder.Property(m => m.RetryCount).HasColumnType("INTEGER");
         _ = builder.Property(m => m.Error).HasColumnType("TEXT");

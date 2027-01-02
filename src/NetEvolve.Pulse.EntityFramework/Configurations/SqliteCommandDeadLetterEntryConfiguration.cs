@@ -1,6 +1,5 @@
 ﻿namespace NetEvolve.Pulse.Configurations;
 
-using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.Extensions.Options;
@@ -37,10 +36,8 @@ internal sealed class SqliteCommandDeadLetterEntryConfiguration : CommandDeadLet
         _ = builder.Property(e => e.Payload).HasColumnType("TEXT");
         _ = builder.Property(e => e.ExceptionType).HasColumnType("TEXT");
         _ = builder.Property(e => e.ExceptionMessage).HasColumnType("TEXT");
-        // DateTimeOffset stored as INTEGER (UTC ticks) for correct ordering in SQLite.
-        _ = builder
-            .Property(e => e.OccurredAt)
-            .HasColumnType("INTEGER")
-            .HasConversion(v => v.UtcTicks, v => new DateTimeOffset(v, TimeSpan.Zero));
+        // Same TEXT format as the ADO.NET provider, so both can work on one table.
+        _ = builder.Property(e => e.OccurredAt).HasColumnType("TEXT").HasConversion(SqliteValueConverters.Timestamp);
+        _ = builder.Property(e => e.Id).HasColumnType("TEXT").HasConversion(SqliteValueConverters.Identifier);
     }
 }
