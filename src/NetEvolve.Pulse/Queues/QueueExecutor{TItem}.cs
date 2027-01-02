@@ -72,17 +72,38 @@ internal sealed partial class QueueExecutor<TItem>
         await using (scope.ConfigureAwait(false))
         {
             var provider = scope.ServiceProvider;
-            Func<TItem, CancellationToken, Task> pipeline = (current, token) => _consume(provider, current, token);
+            var interceptors = provider.GetServices<IQueueInterceptor<TItem>>().ToArray();
 
-            // Wrap from last to first, so that the first registered interceptor is the outermost one.
-            foreach (var interceptor in provider.GetServices<IQueueInterceptor<TItem>>().Reverse())
-            {
-                var next = pipeline;
-                pipeline = (current, token) => interceptor.HandleAsync(current, next, token);
-            }
-
-            await pipeline(item, cancellationToken).ConfigureAwait(false);
+            // Without interceptors the consumer is called directly, which needs no pipeline.
+            var attempt =
+                interceptors.Length == 0
+                    ? _consume(provider, item, cancellationToken)
+                    : InterceptAsync(provider, interceptors, item, cancellationToken);
+            await attempt.ConfigureAwait(false);
         }
+    }
+
+    // A method of its own, so that the closures of the pipeline are only allocated if there are interceptors.
+    private Task InterceptAsync(
+        IServiceProvider provider,
+        IQueueInterceptor<TItem>[] interceptors,
+        TItem item,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        Func<TItem, CancellationToken, Task> pipeline = (current, token) => _consume(provider, current, token);
+
+        // Wrap from last to first, so that the first registered interceptor is the outermost one.
+        for (var i = interceptors.Length - 1; i >= 0; i--)
+        {
+            var interceptor = interceptors[i];
+            var next = pipeline;
+            pipeline = (current, token) => interceptor.HandleAsync(current, next, token);
+        }
+
+        return pipeline(item, cancellationToken);
     }
 
     private async Task ReportAsync(TItem item, Exception exception, CancellationToken cancellationToken)

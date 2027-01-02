@@ -98,6 +98,28 @@ public sealed class QueueAllocationTests
     }
 
     [Test]
+    public async Task Attempt_without_interceptors_allocates_only_the_scope()
+    {
+        await using var host = TestHost.Create(c => c.AddQueue<Job, Consumer>());
+        var scopes = host.Services.GetRequiredService<IServiceScopeFactory>();
+        var executor = new QueueExecutor<Job>(host.Services, new QueueOptions<Job>(), static (_, _, _) =>
+            Task.CompletedTask
+        );
+
+        // Resolving the (empty) interceptors belongs to the baseline: it is needed to find out that there are none.
+        var scope = await MeasureAsync(async () =>
+        {
+            var created = scopes.CreateAsyncScope();
+            _ = created.ServiceProvider.GetServices<IQueueInterceptor<Job>>();
+            await created.DisposeAsync();
+        });
+        var attempt = await MeasureAsync(async () => _ = await executor.ExecuteAsync(Item, CancellationToken.None));
+        Console.WriteLine($"MEASURE attempt: scope {scope} B, ExecuteAsync {attempt} B");
+
+        _ = await Assert.That(attempt - scope).IsLessThanOrEqualTo(32);
+    }
+
+    [Test]
     public async Task Broker_receive_does_not_copy_the_body_before_deserializing()
     {
         using var broker = new FakeBroker();
