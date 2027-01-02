@@ -2,6 +2,7 @@ namespace NetEvolve.Pulse.Outbox;
 
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -149,19 +150,18 @@ public sealed class AzureQueueStorageMessageTransport : IMessageTransport, IDisp
     /// <returns>The contract used to write the envelope.</returns>
     private static JsonTypeInfo<AzureQueueStorageEnvelope> CreateEnvelopeTypeInfo(JsonSerializerOptions? configured)
     {
-        if (configured is null)
-        {
-            return AzureQueueStorageJsonSerializerContext.Default.AzureQueueStorageEnvelope;
-        }
-
         // Copy instead of mutating, the configured instance is shared and may already be read-only.
         // Settings that change the envelope shape or size are pinned, the wire format stays stable.
-        var options = new JsonSerializerOptions(configured)
+        var options = new JsonSerializerOptions(configured ?? new JsonSerializerOptions())
         {
             DefaultIgnoreCondition = JsonIgnoreCondition.Never,
             ReferenceHandler = null,
             WriteIndented = false,
         };
+
+        // The envelope is Base64-encoded into a queue, never embedded in HTML. The default encoder would write every
+        // quote of the payload as six bytes and waste most of the size limit.
+        options.Encoder ??= JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
         options.TypeInfoResolverChain.Add(AzureQueueStorageJsonSerializerContext.Default);
 #if NET11_0_OR_GREATER
         return options.GetTypeInfo<AzureQueueStorageEnvelope>();
