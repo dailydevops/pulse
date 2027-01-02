@@ -35,7 +35,7 @@ internal sealed class RedisStreamsMessageTransport : IMessageTransport, IDisposa
     /// </summary>
     /// <param name="multiplexer">The Redis connection multiplexer.</param>
     /// <param name="options">The transport options.</param>
-    internal RedisStreamsMessageTransport(
+    public RedisStreamsMessageTransport(
         IConnectionMultiplexer multiplexer,
         IOptions<RedisStreamsTransportOptions> options
     )

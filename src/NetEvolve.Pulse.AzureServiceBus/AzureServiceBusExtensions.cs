@@ -68,7 +68,12 @@ public static class AzureServiceBusExtensions
             _ = services.Remove(existing);
         }
 
-        _ = services.AddSingleton<IMessageTransport, AzureServiceBusMessageTransport>();
+        // A factory, because the constructor is internal and the container only uses public ones.
+        _ = services.AddSingleton<IMessageTransport>(static sp => new AzureServiceBusMessageTransport(
+            sp.GetRequiredService<ServiceBusClient>(),
+            sp.GetRequiredService<ITopicNameResolver>(),
+            sp.GetRequiredService<IOptions<AzureServiceBusTransportOptions>>()
+        ));
 
         return configurator;
     }

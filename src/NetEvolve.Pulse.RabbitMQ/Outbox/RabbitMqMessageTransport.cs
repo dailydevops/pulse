@@ -56,7 +56,7 @@ internal sealed class RabbitMqMessageTransport : IMessageTransport, IDisposable
     /// <param name="channelPool">The RabbitMQ channel pool used to rent channels for publishing.</param>
     /// <param name="topicNameResolver">The topic name resolver for determining routing keys from outbox messages.</param>
     /// <param name="options">The transport options.</param>
-    internal RabbitMqMessageTransport(
+    public RabbitMqMessageTransport(
         IRabbitMqChannelPool channelPool,
         ITopicNameResolver topicNameResolver,
         IOptions<RabbitMqTransportOptions> options

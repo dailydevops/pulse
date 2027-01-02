@@ -36,7 +36,7 @@ public sealed class AzureServiceBusExtensionsTests
         );
 
         var descriptor = services.Single(d => d.ServiceType == typeof(IMessageTransport));
-        _ = await Assert.That(descriptor.ImplementationType).IsEqualTo(typeof(AzureServiceBusMessageTransport));
+        _ = await Assert.That(descriptor.ImplementationFactory).IsNotNull();
     }
 
     [Test]
@@ -131,7 +131,7 @@ public sealed class AzureServiceBusExtensionsTests
         );
 
         var descriptor = services.Single(d => d.ServiceType == typeof(IMessageTransport));
-        _ = await Assert.That(descriptor.ImplementationType).IsEqualTo(typeof(AzureServiceBusMessageTransport));
+        _ = await Assert.That(descriptor.ImplementationFactory).IsNotNull();
     }
 
     [Test]
@@ -171,5 +171,20 @@ public sealed class AzureServiceBusExtensionsTests
             TokenRequestContext requestContext,
             CancellationToken cancellationToken
         ) => ValueTask.FromResult(new AccessToken("fake-token", DateTimeOffset.MaxValue));
+    }
+
+    [Test]
+    public async Task UseAzureServiceBusTransport_registers_a_resolvable_transport()
+    {
+        var services = new ServiceCollection();
+        _ = services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        _ = services.AddPulse(c =>
+            c.AddOutbox().UseAzureServiceBusTransport(o => o.ConnectionString = FakeConnectionString)
+        );
+        await using var provider = services.BuildServiceProvider();
+
+        var transport = provider.GetRequiredService<IMessageTransport>();
+
+        _ = await Assert.That(transport).IsTypeOf<AzureServiceBusMessageTransport>();
     }
 }
